@@ -28,6 +28,17 @@ export type EditOp = Record<string, unknown> & { op: string }
 export interface EditOpEngine {
   prepare(op: EditOp): Promise<EditOp>
   apply(op: EditOp): unknown
+  /** One line per operation it runs, for NODARO_GET_TIMELINE { withOperations: true }. */
+  readonly catalog?: readonly OperationEntry[]
+}
+
+/** One operation as FREECUT_TIMELINE.operations lists it. */
+export interface OperationEntry {
+  readonly op: string
+  /** Its fields, required first, then the optional ones; units where they matter. */
+  readonly fields: string
+  /** What it does, in one sentence. */
+  readonly does: string
 }
 
 export type LoadEditOps = () => Promise<EditOpEngine>
@@ -364,13 +375,25 @@ export function handleUndoEdit(event: MessageEvent): Promise<void> {
   return enqueueRequest(run)
 }
 
+/** The engine's operation catalogue, or none when this editor has no engine. */
+async function operationCatalog(): Promise<readonly OperationEntry[] | undefined> {
+  if (!editOpsAvailable()) return undefined
+  try {
+    return (await getEngine()).catalog
+  } catch (error) {
+    log.warn('Could not load the edit operations for their catalogue:', error)
+    return undefined
+  }
+}
+
 /**
  * NODARO_GET_TIMELINE { requestId } → FREECUT_TIMELINE { requestId, timeline }.
  * Queued behind any running edit request, so it reads what that request left.
  *
  * A request that sends `withOperations` (true or false) is also answered the
  * timeline's `revision` and `recentBatches`, the newest ten undo entries of
- * the open tab, newest first ({ label, batchId?, agent? }).
+ * the open tab, newest first ({ label, batchId?, agent? }); with `true`, also
+ * `operations`: one { op, fields, does } per edit operation the editor runs.
  */
 export function handleGetTimeline(event: MessageEvent): Promise<void> {
   const { requestId, withOperations } = (event.data?.payload ?? {}) as {
@@ -378,12 +401,19 @@ export function handleGetTimeline(event: MessageEvent): Promise<void> {
     withOperations?: unknown
   }
   if (typeof requestId !== 'string') return Promise.resolve()
-  const run = () =>
+  const run = async () => {
+    const operations = withOperations === true ? await operationCatalog() : undefined
+    // Read together, after the only await: the timeline and its revision match.
     replyTo(event, requestId)('FREECUT_TIMELINE', {
       timeline: readTimeline(),
       ...(typeof withOperations === 'boolean'
-        ? { revision: getTimelineRevision(), recentBatches: recentBatches() }
+        ? {
+            revision: getTimelineRevision(),
+            recentBatches: recentBatches(),
+            ...(operations ? { operations } : {}),
+          }
         : {}),
     })
+  }
   return enqueueRequest(run)
 }

@@ -340,6 +340,24 @@ describe('NODARO_UNDO_EDIT with a batch id', () => {
 })
 
 describe('NODARO_GET_TIMELINE', () => {
+  it('the timeline answers the catalogue only when asked', async () => {
+    const catalog = [{ op: 'split', fields: 'id, frame', does: 'Splits an item.' }]
+    setEditOpsLoader(async () => ({ prepare: async (op) => op, apply: () => null, catalog }))
+
+    await handleGetTimeline(
+      message('NODARO_GET_TIMELINE', { requestId: 't3', withOperations: true }),
+    )
+    expect(lastReply().payload).toMatchObject({ revision: 7, operations: catalog })
+
+    await handleGetTimeline(
+      message('NODARO_GET_TIMELINE', { requestId: 't4', withOperations: false }),
+    )
+    expect(lastReply().payload).not.toHaveProperty('operations')
+
+    await handleGetTimeline(message('NODARO_GET_TIMELINE', { requestId: 't5' }))
+    expect(Object.keys(lastReply().payload)).toEqual(['requestId', 'timeline'])
+  })
+
   it('a request without withOperations answers exactly as before', async () => {
     await handleGetTimeline(message('NODARO_GET_TIMELINE', { requestId: 't1' }))
 

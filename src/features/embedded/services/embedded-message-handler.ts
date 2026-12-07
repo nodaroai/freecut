@@ -39,6 +39,13 @@ import { handlePresence } from './presence-message'
 import { handleStudio } from './studio-message'
 import { handleActivity } from '../components/studio/activity-log'
 import {
+  importAnswerFor,
+  importFile,
+  mediaIdOf,
+  type ImportAnswer,
+  type ImportFile,
+} from './import-answer'
+import {
   updateProject as updateProjectDB,
   getProject as getProjectDB,
 } from '@/infrastructure/storage'
@@ -524,13 +531,6 @@ function readyCapabilities(): string[] {
   return [...EMBEDDED_CAPABILITIES, ...(editOpsAvailable() ? EDIT_OPS_CAPABILITIES : [])]
 }
 
-interface ImportFile {
-  readonly name: string
-  readonly type: string
-  readonly buffer: ArrayBuffer
-  readonly ref?: unknown
-}
-
 // Claim each file's ref at once — before the (async) import — so a request
 // that arrives mid-import finds it. Answers how to settle each file's claim,
 // one claim per file: two files may carry the same ref.
@@ -538,18 +538,6 @@ function claimRefs(files: ReadonlyArray<ImportFile>): SettleImportedRef[] {
   return files.map((file) =>
     typeof file.ref === 'string' && file.ref ? claimImportedRef(file.ref) : () => {},
   )
-}
-
-// One file into the media library — its media id, or null when it failed.
-async function importFile(file: ImportFile, projectId: string): Promise<string | null> {
-  try {
-    const blob = new Blob([file.buffer], { type: file.type })
-    const media = await mediaLibraryService.importMediaBlob(blob, projectId, file.name)
-    return media.id
-  } catch (e) {
-    log.error(`Failed to import ${file.name}:`, e)
-    return null
-  }
 }
 
 // Files sent while a project is being opened (NODARO_OPEN_PROJECT) or loaded
@@ -562,8 +550,18 @@ async function waitForProjectSwitch() {
   }
 }
 
+// A parent that sent a requestId is answered once, whatever happens below.
 async function handleImportFiles(event: MessageEvent) {
   const files: ImportFile[] | undefined = event.data.payload?.files
+  const answer = importAnswerFor(event, files ?? [])
+  try {
+    await importFiles(files, answer)
+  } finally {
+    answer?.send()
+  }
+}
+
+async function importFiles(files: ImportFile[] | undefined, answer: ImportAnswer | null) {
   if (!files?.length) return
   await waitForProjectSwitch()
   const settlers = claimRefs(files)
@@ -578,7 +576,9 @@ async function handleImportFiles(event: MessageEvent) {
     }
 
     for (const [index, file] of files.entries()) {
-      settlers[index]!(await importFile(file, projectId))
+      const outcome = await importFile(file, projectId)
+      settlers[index]!(mediaIdOf(outcome))
+      answer?.record(index, outcome)
     }
   } finally {
     // Every claim settles, whatever happened above: a request waiting on a ref

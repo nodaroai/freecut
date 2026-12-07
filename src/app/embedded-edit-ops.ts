@@ -18,6 +18,10 @@
  * - color: `applyLook`, `removeEffects`, `blurItems`;
  * - `removeItems`: exactly the items named, never the items linked to them;
  * - `duplicateItems`, `splitItems`: a silent copy of clips, and clips split at frames.
+ *
+ * Every operation it runs has one line in `./embedded-ops/catalog.ts`, which a
+ * parent reads with NODARO_GET_TIMELINE { withOperations: true }: add a line
+ * there with each new operation (the type check fails without one).
  */
 import type { EditOp, EditOpEngine } from '@/features/embedded/services/edit-ops-bridge'
 import { useSettingsStore } from '@/features/settings/stores/settings-store'
@@ -36,6 +40,7 @@ import {
   applyRemoveSequence,
   prepareCreateSequence,
 } from './embedded-ops/sequences'
+import { OPERATION_CATALOG } from './embedded-ops/catalog'
 import { applySplitItems } from './embedded-ops/split-items'
 import { applyRemoveSourceRanges } from './embedded-ops/source-ranges'
 import { projectCanvas } from './embedded-ops/timeline-context'
@@ -45,7 +50,7 @@ interface ForkOperation {
   apply: (op: EditOp) => unknown
 }
 
-const OPERATIONS: Record<string, ForkOperation> = {
+const OPERATIONS = {
   removeSourceRanges: { apply: applyRemoveSourceRanges },
   removeItems: { apply: applyRemoveItems },
   duplicateItems: { apply: applyDuplicateItems },
@@ -63,7 +68,10 @@ const OPERATIONS: Record<string, ForkOperation> = {
   applyLook: { apply: applyApplyLook },
   removeEffects: { apply: applyRemoveEffects },
   blurItems: { apply: applyBlurItems },
-}
+} satisfies Record<string, ForkOperation>
+
+/** The operations the fork adds to the headless engine's (or answers its own way). */
+export type ForkOperationName = keyof typeof OPERATIONS
 
 /**
  * A parent's edit can be many undo entries (a cut each, a file each), and it
@@ -81,7 +89,9 @@ function keepHistoryRoom(): void {
 }
 
 const operationFor = (op: EditOp): ForkOperation | undefined =>
-  Object.hasOwn(OPERATIONS, op.op) ? OPERATIONS[op.op] : undefined
+  Object.hasOwn(OPERATIONS, op.op)
+    ? (OPERATIONS as Record<string, ForkOperation>)[op.op]
+    : undefined
 
 /** Every other operation goes to the headless engine, pointed at the open project's canvas. */
 function applyHeadless(op: EditOp): unknown {
@@ -100,4 +110,5 @@ export const embeddedEditOpEngine: EditOpEngine = {
     const operation = operationFor(op)
     return operation ? operation.apply(op) : applyHeadless(op)
   },
+  catalog: OPERATION_CATALOG,
 }
