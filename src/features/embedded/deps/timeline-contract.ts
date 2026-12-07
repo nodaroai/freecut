@@ -17,6 +17,9 @@ export {
 export { useCompositionsStore } from '@/features/timeline/stores/compositions-store'
 export { useMarkersStore } from '@/features/timeline/stores/markers-store'
 export { useSequencesStore } from '@/features/timeline/stores/sequences-store'
+export { useTransitionsStore } from '@/features/timeline/stores/transitions-store'
+export { useKeyframesStore } from '@/features/timeline/stores/keyframes-store'
+export { formatTimelineCommandLabel } from '@/features/timeline/stores/commands/labels'
 export {
   captureSnapshot,
   restoreSnapshot,
