@@ -72,10 +72,11 @@ async function settledFontLoads(deadline: number): Promise<void> {
  * between passes however many there are: a hidden tab runs a timer at most
  * about once a second, so one wait per face would add up. Before the first
  * pass it waits briefly (at most READY_WAIT_MS) for the Font Loading API
- * (`document.fonts.ready`), which needs no timer when the loads settle. It never waits on animation frames, which a hidden tab does not
- * run; the headless harness adds its own one-frame settle after it. A face
- * still unsettled at the deadline is named only if it does not measure as
- * applied then: one that does is what the canvas draws with.
+ * (`document.fonts.ready`), which needs no timer when the loads settle. It
+ * never waits on animation frames, which a hidden tab does not run; the
+ * headless harness adds its own one-frame settle after it. A face still
+ * unsettled at the deadline is named only if it does not measure as applied
+ * then: one that does is what the canvas draws with.
  */
 export async function awaitFontsApplied(
   families: readonly string[],
