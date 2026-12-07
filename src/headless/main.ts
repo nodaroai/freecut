@@ -66,7 +66,7 @@ import {
   hasAudioCapableItems,
 } from './validation'
 import { hasAudioContent } from '@/runtime/renderer/canvas-audio'
-import { ensureFontsLoaded } from '@/shared/typography/font-loader'
+import { loadFontsForRender } from '@/shared/typography/font-gate'
 import {
   collectVisibleTextFontFamilies,
   resolveTrackRenderState,
@@ -78,106 +78,10 @@ import { resolveAnimatedTextItem } from '@/features/keyframes/utils/animated-tex
 
 const log = createLogger('Headless')
 
-// Weights spanning the families the montage uses (medium 500 / bold 700 / heavy 800)
-// plus 400/600 for safety. The editor preloads fonts via React preview mounts; the
-// headless harness mounts none of those, so we must load fonts explicitly here.
-const HEADLESS_FONT_WEIGHTS = [400, 500, 600, 700, 800]
-
-/**
- * Block until the requested families are actually being APPLIED by the canvas
- * text renderer, not merely until their FontFace promises settled.
- *
- * Why this exists. `ensureFontsLoaded` awaits `document.fonts.load(...)`, and
- * that is not sufficient: Chrome resolves those promises a beat before the
- * export canvas starts picking the face up, so the first frames rasterise with
- * the fallback family. It is silent — no error, no warning, correct-looking
- * output — and it only shows up as geometry.
- *
- * Measured on the channel opener (2026-07-27): `dumpLayout` reported the word
- * "ИИ АГЕНТЫ" at 549.8px, while the render drew it at 575px for the first ~45
- * frames and 551px afterwards, i.e. 4.6% wider glyphs for the first 1.8s. The
- * switch frame MOVED WITH RENDER SPEED (frame 45 at --quality high, frame 29 at
- * --quality low), which is what proves it is a race rather than a fixed offset.
- *
- * Detection is by metrics, because that is the only thing that reflects what the
- * canvas will really draw: a loaded-but-not-yet-applied family measures exactly
- * like the generic fallback it is stacked on. We compare against two different
- * generics so a family that happens to match one of them cannot fool the check.
- */
-async function awaitFontsApplied(
-  families: readonly string[],
-  weights: readonly number[],
-  timeoutMs = 8000,
-): Promise<string[]> {
-  const unresolved: string[] = []
-  if (families.length === 0 || typeof document === 'undefined') return unresolved
-
-  const canvas = document.createElement('canvas')
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return unresolved
-
-  const deadline = Date.now() + timeoutMs
-  const measure = (font: string): number => {
-    ctx.font = font
-    return ctx.measureText(PROBE).width
-  }
-
-  for (const family of new Set(families)) {
-    const bare = family.replace(/^["']|["']$/g, '')
-    for (const weight of weights) {
-      if (!(await waitForFaceApplied(measure, bare, weight, deadline))) {
-        unresolved.push(`${bare}:${weight}`)
-      }
-    }
-  }
-  // Let the compositor settle one frame before the first rasterisation.
-  await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)))
-  return unresolved
-}
-
-// Glyph-rich probe: Latin + Cyrillic + digits, so a family that only ships a
-// partial subset cannot pass on a handful of shared glyphs.
-const PROBE = 'HAMBURGEFONTSIVЖЯЦЩ0123456789'
-const GENERICS = ['monospace', 'serif'] as const
-
-/**
- * True once ONE family+weight measurably differs from the generics it is
- * stacked on, twice in a row.
- *
- * Two consecutive passes, not one: a single pass flips true the moment the face
- * lands in the font cache while the raster path can still be a beat behind —
- * measured as the switch merely MOVING EARLIER (frame 44 -> ~22) rather than
- * disappearing. Requiring the metric to hold across a gap covers the raster path.
- */
-async function waitForFaceApplied(
-  measure: (font: string) => number,
-  family: string,
-  weight: number,
-  deadline: number,
-): Promise<boolean> {
-  const STABLE_PASSES = 2
-  // A family still falling back measures identically to the generic it is stacked
-  // on. Differing from BOTH generics means the face is really in use.
-  const isApplied = (): boolean =>
-    GENERICS.every(
-      (generic) =>
-        measure(`${weight} 100px "${family}", ${generic}`) !==
-        measure(`${weight} 100px ${generic}`),
-    )
-
-  let streak = 0
-  while (streak < STABLE_PASSES) {
-    streak = isApplied() ? streak + 1 : 0
-    if (streak >= STABLE_PASSES) return true
-    if (Date.now() >= deadline) return false
-    await new Promise((resolve) => setTimeout(resolve, 60))
-  }
-  return true
-}
-
 /**
  * The one font gate for every rasterising entry point: load the families each
- * visible text item needs, then block until they are really being applied.
+ * visible text item needs, then block until they are really being applied
+ * (`loadFontsForRender`, shared with frames rendered for a parent page).
  *
  * Single function on purpose. Without this the entry points drift — a caller
  * that awaits but drops the unresolved list reports success while drawing in
@@ -187,10 +91,13 @@ async function prepareFonts(
   tracks: CompositionInputProps['tracks'],
 ): Promise<HeadlessRenderWarning[]> {
   const families = collectVisibleTextFontFamilies(tracks)
-  // Without this the Canvas text renderer draws with an unregistered family and
-  // Chrome silently falls back to a generic sans-serif. No-ops offline.
-  await ensureFontsLoaded(families, HEADLESS_FONT_WEIGHTS)
-  const unresolved = await awaitFontsApplied(families, HEADLESS_FONT_WEIGHTS)
+  // One face at a time, each given 60 ms between its two passes: the settle
+  // this harness has always had.
+  const unresolved = await loadFontsForRender(families, { minSettlePerFaceMs: 60 })
+  // Let the compositor settle one frame before the first rasterisation.
+  if (families.length > 0) {
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)))
+  }
   if (unresolved.length === 0) return []
   return [
     {
@@ -1110,9 +1017,8 @@ async function dumpLayout(input: HeadlessLayoutInput): Promise<HeadlessLayoutRes
   const warnings = await prepareFonts(composition.tracks)
   const canvas = { width: view.width, height: view.height, fps: view.fps }
   const keyframesMap = buildKeyframesMap(composition.keyframes)
-  // Text geometry must be measured with the REAL fonts — without this every
-  // width/wrap point comes from Chrome's fallback sans-serif.
-  await ensureFontsLoaded(collectVisibleTextFontFamilies(composition.tracks), HEADLESS_FONT_WEIGHTS)
+  // Text geometry is measured with the REAL fonts, which prepareFonts loaded
+  // above — without them every width/wrap point comes from Chrome's fallback.
 
   // Track visibility comes from the SAME resolver the render path uses, so a
   // soloed track set makes `visible` agree with what a render would actually

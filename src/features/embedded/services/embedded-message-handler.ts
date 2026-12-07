@@ -38,6 +38,15 @@ import { handlePlayback } from './playback-control'
 import { handlePresence } from './presence-message'
 import { handleStudio } from './studio-message'
 import { handleActivity } from '../components/studio/activity-log'
+import { handleRenderFrames } from './frame-render-bridge'
+import {
+  filesOf,
+  importAnswerFor,
+  importFile,
+  mediaIdOf,
+  type ImportAnswer,
+  type ImportFile,
+} from './import-answer'
 import {
   updateProject as updateProjectDB,
   getProject as getProjectDB,
@@ -439,6 +448,14 @@ function handleResetProject() {
  *   fitItem, applyLook and removeEffects), with edit-ops.
  * - `captions-word-highlight`: addTranscriptCaptions lights up the spoken word
  *   (`highlight` and per-cue `words`), with edit-ops.
+ * - `agent-session`: what a parent's agent needs to edit beside the person,
+ *   with edit-ops: the timeline `revision` and the newest undo entries
+ *   (NODARO_GET_TIMELINE { withOperations }), with the operation catalogue when
+ *   `withOperations` is true; NODARO_APPLY_OPS { expectRevision, batchId,
+ *   agent } and NODARO_UNDO_EDIT { batchId } (edit-ops-bridge.ts); an answer to
+ *   NODARO_IMPORT_FILES { requestId } (import-answer.ts); and frames rendered
+ *   off-screen, NODARO_RENDER_FRAMES → FREECUT_FRAMES (frame-render-bridge.ts).
+ *   A parent that sends none of the new fields gets the answers it got before.
  * - `cloud-project`: the parent saves the project to the person's account and
  *   reopens it on any device.
  *   - FREECUT_PROJECT_CHANGED { revision, projectId } says the project changed
@@ -518,17 +535,15 @@ const EMBEDDED_CAPABILITIES = [
   'cloud-project',
 ] as const
 
-const EDIT_OPS_CAPABILITIES = ['edit-ops', 'edit-ops-2', 'captions-word-highlight'] as const
+const EDIT_OPS_CAPABILITIES = [
+  'edit-ops',
+  'edit-ops-2',
+  'captions-word-highlight',
+  'agent-session',
+] as const
 
 function readyCapabilities(): string[] {
   return [...EMBEDDED_CAPABILITIES, ...(editOpsAvailable() ? EDIT_OPS_CAPABILITIES : [])]
-}
-
-interface ImportFile {
-  readonly name: string
-  readonly type: string
-  readonly buffer: ArrayBuffer
-  readonly ref?: unknown
 }
 
 // Claim each file's ref at once — before the (async) import — so a request
@@ -538,18 +553,6 @@ function claimRefs(files: ReadonlyArray<ImportFile>): SettleImportedRef[] {
   return files.map((file) =>
     typeof file.ref === 'string' && file.ref ? claimImportedRef(file.ref) : () => {},
   )
-}
-
-// One file into the media library — its media id, or null when it failed.
-async function importFile(file: ImportFile, projectId: string): Promise<string | null> {
-  try {
-    const blob = new Blob([file.buffer], { type: file.type })
-    const media = await mediaLibraryService.importMediaBlob(blob, projectId, file.name)
-    return media.id
-  } catch (e) {
-    log.error(`Failed to import ${file.name}:`, e)
-    return null
-  }
 }
 
 // Files sent while a project is being opened (NODARO_OPEN_PROJECT) or loaded
@@ -562,9 +565,19 @@ async function waitForProjectSwitch() {
   }
 }
 
+// A parent that sent a requestId is answered once, whatever happens below.
 async function handleImportFiles(event: MessageEvent) {
-  const files: ImportFile[] | undefined = event.data.payload?.files
-  if (!files?.length) return
+  const files = filesOf(event.data.payload)
+  const answer = importAnswerFor(event, files)
+  try {
+    await importFiles(files, answer)
+  } finally {
+    answer?.send()
+  }
+}
+
+async function importFiles(files: ImportFile[], answer: ImportAnswer | null) {
+  if (files.length === 0) return
   await waitForProjectSwitch()
   const settlers = claimRefs(files)
 
@@ -578,7 +591,9 @@ async function handleImportFiles(event: MessageEvent) {
     }
 
     for (const [index, file] of files.entries()) {
-      settlers[index]!(await importFile(file, projectId))
+      const outcome = await importFile(file, projectId)
+      settlers[index]!(mediaIdOf(outcome))
+      answer?.record(index, outcome)
     }
   } finally {
     // Every claim settles, whatever happened above: a request waiting on a ref
@@ -623,6 +638,7 @@ const EMBEDDED_MESSAGE_HANDLERS: Record<string, (event: MessageEvent) => void | 
   NODARO_ADD_TO_TIMELINE: handleAddToTimeline,
   NODARO_APPLY_OPS: handleApplyOps,
   NODARO_GET_TIMELINE: handleGetTimeline,
+  NODARO_RENDER_FRAMES: handleRenderFrames,
   NODARO_GET_PROJECT: handleGetProject,
   NODARO_OPEN_PROJECT: handleOpenProject,
   // Not queued behind the open it cancels: the open holds the request queue.

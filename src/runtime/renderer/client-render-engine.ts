@@ -14,8 +14,18 @@
  */
 
 import type { CompositionInputProps } from '@/types/export'
-import type { TimelineItem, VideoItem, ImageItem, LottieItem, ShapeItem, TimelineTrack } from '@/types/timeline'
-import { LottieExportProvider, isRenderableLottieSrc } from '@/infrastructure/lottie/lottie-frame-provider'
+import type {
+  TimelineItem,
+  VideoItem,
+  ImageItem,
+  LottieItem,
+  ShapeItem,
+  TimelineTrack,
+} from '@/types/timeline'
+import {
+  LottieExportProvider,
+  isRenderableLottieSrc,
+} from '@/infrastructure/lottie/lottie-frame-provider'
 import { resolveLottieRenderSpec } from '@/infrastructure/lottie/lottie-text'
 import type { ItemKeyframes } from '@/types/keyframe'
 import type { ItemEffect } from '@/types/effects'
@@ -32,25 +42,66 @@ import { type AdjustmentLayerWithTrackOrder } from './canvas-effects'
 import { GpuPipelineManager } from './gpu-pipeline-manager'
 import type { RenderedTaskResult } from './frame-mask-helpers'
 import { FrameRenderPass, type FrameRenderDeps } from './frame-render-pass'
-import { buildMaskFrameIndex, getActiveMasksForFrame, type MaskCanvasSettings } from './canvas-masks'
-import { type CachedGifFrames, gifFrameCache } from '@/runtime/renderer/deps/timeline-gif-cache-contract'
+import {
+  buildMaskFrameIndex,
+  getActiveMasksForFrame,
+  type MaskCanvasSettings,
+} from './canvas-masks'
+import {
+  type CachedGifFrames,
+  gifFrameCache,
+} from '@/runtime/renderer/deps/timeline-gif-cache-contract'
 import { CanvasPool, TextMeasurementCache } from './canvas-pool'
-import { acquireSharedPreviewVideoExtractorPool, SharedVideoExtractorPool, type VideoFrameSource } from './shared-video-extractor'
-import { useCompositionsStore, type SubComposition } from '@/runtime/renderer/deps/timeline-compositions-contract'
+import {
+  acquireSharedPreviewVideoExtractorPool,
+  SharedVideoExtractorPool,
+  type VideoFrameSource,
+} from './shared-video-extractor'
+import {
+  useCompositionsStore,
+  type SubComposition,
+} from '@/runtime/renderer/deps/timeline-compositions-contract'
 import type { FrameInvalidationRequest } from '@/shared/utils/frame-invalidation'
 import { collectReachableCompositionIdsFromTracks } from '@/runtime/renderer/deps/timeline-compositions-contract'
 import { appendVirtualTranscriptCaptionTrack } from '@/runtime/renderer/deps/caption-items-contract'
 
 // Item renderer
-import { createFrameCompositionSceneCache, type PreviewPathVerticesOverride, resolveCompositionRenderPlan, resolveLiveTransitionRenderPlan, collectFrameVideoCandidates, getVideoTargetTimeSeconds, resolveTrackRenderState } from '@/runtime/renderer/deps/composition-runtime-contract'
-import { renderItem, type CanvasSettings, type WorkerLoadedImage, type ItemRenderContext, type SubCompRenderData } from './canvas-item-renderer'
+import {
+  createFrameCompositionSceneCache,
+  type PreviewPathVerticesOverride,
+  resolveCompositionRenderPlan,
+  resolveLiveTransitionRenderPlan,
+  collectFrameVideoCandidates,
+  getVideoTargetTimeSeconds,
+  resolveTrackRenderState,
+} from '@/runtime/renderer/deps/composition-runtime-contract'
+import {
+  renderItem,
+  type CanvasSettings,
+  type WorkerLoadedImage,
+  type ItemRenderContext,
+  type SubCompRenderData,
+} from './canvas-item-renderer'
 import { ScrubbingCache } from '@/runtime/renderer/deps/preview-contract'
 import { shouldUseScrubbingFrameCache } from './render-path-optimizer'
 import { resolveReverseConformedVideoItem } from '@/shared/utils/reverse-conform-item'
 import { resolveCompositionSourceFrame } from './render-span'
-import { itemHasEnabledGpuEffect, isAnimatedImage, isGifFormat, subCompositionRenderDataHasGpuEffects } from './render-engine-predicates'
-import { buildTransitionTrackOrderById, collectTopLevelMediaItems, collectTopLevelVideoItems, resolveCompositionRenderTracks } from './composition-render-inputs'
-import { CANVAS_POOL_OBSERVER_BY_RENDER_MODE, createRendererCrossFrameCaches } from './render-mode-resources'
+import {
+  itemHasEnabledGpuEffect,
+  isAnimatedImage,
+  isGifFormat,
+  subCompositionRenderDataHasGpuEffects,
+} from './render-engine-predicates'
+import {
+  buildTransitionTrackOrderById,
+  collectTopLevelMediaItems,
+  collectTopLevelVideoItems,
+  resolveCompositionRenderTracks,
+} from './composition-render-inputs'
+import {
+  CANVAS_POOL_OBSERVER_BY_RENDER_MODE,
+  createRendererCrossFrameCaches,
+} from './render-mode-resources'
 
 function getLog() {
   return createLogger('ClientRenderEngine')
@@ -267,6 +318,18 @@ function throwIfAborted(signal?: AbortSignal): void {
   throw signal.reason ?? new DOMException('Renderer preload aborted', 'AbortError')
 }
 
+/** `work`, or a rejection as soon as `signal` aborts (the work goes on, unobserved). */
+function unlessAborted<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return work
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () =>
+      reject(signal.reason ?? new DOMException('Renderer preload aborted', 'AbortError'))
+    if (signal.aborted) return onAbort()
+    signal.addEventListener('abort', onAbort, { once: true })
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort))
+  })
+}
+
 function waitForFallbackVideoReady(options: {
   video: HTMLVideoElement
   itemId: string
@@ -326,6 +389,7 @@ function waitForFallbackVideoReady(options: {
 async function resolveRendererMediaSource(
   item: VideoItem | ImageItem | LottieItem,
   useProxyMedia: boolean,
+  reportBroken: boolean,
   signal?: AbortSignal,
 ): Promise<string | null> {
   throwIfAborted(signal)
@@ -337,7 +401,7 @@ async function resolveRendererMediaSource(
   if (!item.mediaId) return null
   const cachedUrl = blobUrlManager.get(item.mediaId)
   if (cachedUrl) return cachedUrl
-  const resolvedUrl = await resolveMediaUrl(item.mediaId)
+  const resolvedUrl = await resolveMediaUrl(item.mediaId, { reportBroken })
   throwIfAborted(signal)
   return resolvedUrl || null
 }
@@ -564,6 +628,19 @@ export async function createCompositionRenderer(
     domVideoElementProvider?: (itemId: string) => HTMLVideoElement | null
     useProxyMedia?: boolean
     renderText?: boolean
+    /**
+     * Mark a file whose bytes cannot be read as broken (default: true). A
+     * render nobody watches (frames for a parent page) passes false, so it
+     * never opens the missing-media dialog.
+     */
+    reportBrokenMedia?: boolean
+    /**
+     * Comparison mode only: draw a video from the preview's cache of decoded
+     * frames when it holds one near the time (default: true). False draws only
+     * frames this renderer decodes itself, at the time asked, and leaves the
+     * preview's cache untouched.
+     */
+    usePredecodedVideoFrames?: boolean
   } = {},
 ) {
   const { fps, transitions = [], backgroundColor = '#000000', keyframes = [] } = composition
@@ -572,6 +649,9 @@ export async function createCompositionRenderer(
   const renderMode = executionPolicy.itemRenderMode
   const isComparisonMode = rendererMode === 'comparison'
   const useProxyMedia = options.useProxyMedia === true
+  const reportBrokenMedia = options.reportBrokenMedia ?? true
+  const allowsPredecodedVideoFrames =
+    executionPolicy.allowsPredecodedVideoFrames && options.usePredecodedVideoFrames !== false
   const tracks = resolveCompositionRenderTracks({
     tracks: composition.tracks,
     fps,
@@ -843,7 +923,7 @@ export async function createCompositionRenderer(
   const ensureLottieItemReady = async (baseItem: LottieItem, signal?: AbortSignal) => {
     if (lottieProvider.get(baseItem.id)) return
     const item = liveLottieItem(baseItem)
-    const src = await resolveRendererMediaSource(item, false, signal)
+    const src = await resolveRendererMediaSource(item, false, reportBrokenMedia, signal)
     if (!src || !isRenderableLottieSrc(src)) return
     const signature = lottieOverrideSignature(item)
     const key = `${item.id}\u0000${src}\u0000${signature}`
@@ -906,7 +986,7 @@ export async function createCompositionRenderer(
   }
 
   const ensureImageItemReady = async (baseItem: ImageItem, signal?: AbortSignal) => {
-    const src = await resolveRendererMediaSource(baseItem, false, signal)
+    const src = await resolveRendererMediaSource(baseItem, false, reportBrokenMedia, signal)
     if (!src) return
     const item = baseItem.src === src ? baseItem : ({ ...baseItem, src } as ImageItem)
     const key = `${item.id}\u0000${src}`
@@ -1106,7 +1186,7 @@ export async function createCompositionRenderer(
     useMediabunny,
     mediabunnyDisabledItems,
     mediabunnyFailureCountByItem,
-    allowPredecodedVideoFrames: executionPolicy.allowsPredecodedVideoFrames,
+    allowPredecodedVideoFrames: allowsPredecodedVideoFrames,
     workerPredecodeWaitMs: undefined,
     getResolvedVideoSource: (item, sourceTime, toleranceSeconds) => {
       const registeredSource = videoSourceByItemId.get(item.id)
@@ -1257,7 +1337,7 @@ export async function createCompositionRenderer(
     await Promise.all(
       [...bySource.entries()].map(async ([src, ids]) => {
         throwIfAborted(signal)
-        const success = await sharedVideoExtractors.initSource(src)
+        const success = await unlessAborted(sharedVideoExtractors.initSource(src), signal)
         throwIfAborted(signal)
         if (isDisposed) return
         // Intentional side effect: decode readiness is tracked per shared source,
@@ -1308,7 +1388,7 @@ export async function createCompositionRenderer(
   ): Promise<boolean> => {
     if (videoExtractors.has(itemId)) return true
     if (!item) return false
-    const src = await resolveRendererMediaSource(item, useProxyMedia, signal)
+    const src = await resolveRendererMediaSource(item, useProxyMedia, reportBrokenMedia, signal)
     if (isDisposed || !src) return false
     registerVideoItem(itemId, src)
     videoItemsById.set(itemId, item)
@@ -1358,8 +1438,8 @@ export async function createCompositionRenderer(
    * the adapter before the factory returns: the first held scrub may call
    * renderFrame immediately, and only a resolved (already imported) adapter lets
    * that frame enter blocking MediaBunny with cancellation wired. Callers gate
-   * this on preview/comparison; the inner preview gate keeps comparison frames on
-   * the shared decode-session lookups only.
+   * this on preview, or comparison that uses decoded frames; the inner preview
+   * gate keeps comparison frames on the shared decode-session lookups only.
    */
   const wirePreviewDecodeAdapter = async (): Promise<void> => {
     try {
@@ -1390,7 +1470,7 @@ export async function createCompositionRenderer(
     }
   }
 
-  if (renderMode === 'preview' || isComparisonMode) {
+  if (renderMode === 'preview' || allowsPredecodedVideoFrames) {
     await wirePreviewDecodeAdapter()
   }
 
@@ -1716,7 +1796,7 @@ export async function createCompositionRenderer(
     const resolved = await Promise.all(
       entries.map(async ({ subItem, mediaId }) => ({
         subItem,
-        src: await resolveMediaUrl(mediaId),
+        src: await resolveMediaUrl(mediaId, { reportBroken: reportBrokenMedia }),
       })),
     )
     throwIfAborted(signal)
@@ -1761,7 +1841,8 @@ export async function createCompositionRenderer(
       fps,
     })
     itemRenderContext.captureDecodedVideoFrames =
-      Boolean(scrubbingCache && frameRenderDeps.scrubbingFrameCacheActive) && renderedFrameCacheMode !== 'skip'
+      Boolean(scrubbingCache && frameRenderDeps.scrubbingFrameCacheActive) &&
+      renderedFrameCacheMode !== 'skip'
     itemRenderContext.nonBlockingVideoFrameToleranceSeconds = nonBlockingVideoFrameToleranceSeconds
     itemRenderContext.workerPredecodeWaitMs =
       nonBlockingVideoFrameToleranceSeconds === undefined
@@ -2162,7 +2243,7 @@ export async function createCompositionRenderer(
         {
           name: 'animated-webp-frames',
           run: async () => {
-            await preloadAnimatedWebpFrames()
+            await unlessAborted(preloadAnimatedWebpFrames(), signal)
           },
         },
       ]
