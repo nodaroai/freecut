@@ -55,7 +55,7 @@ beforeEach(() => {
 })
 
 describe('timeline revision', () => {
-  it('rises once per content change (items, tracks, transitions, keyframes, markers, compositions, canvas)', () => {
+  it('rises once per content change (items, tracks, transitions, keyframes, markers, compositions and edits inside one, canvas)', () => {
     const changes: Record<string, () => void> = {
       items: () => useItemsStore.getState().setItems([clip('a'), clip('b', 30)]),
       tracks: () => useItemsStore.getState().setTracks([track('v1'), track('v2')]),
@@ -90,6 +90,10 @@ describe('timeline revision', () => {
             durationInFrames: 0,
           },
         ]),
+      'nested composition edit': () =>
+        useCompositionsStore
+          .getState()
+          .updateComposition('c1', { items: [clip('n')], durationInFrames: 30 }),
       sequences: () => useSequencesStore.getState().setTopLevelSequenceIds(['c1']),
       'frame rate': () => useTimelineSettingsStore.getState().setFps(25),
       canvas: () => useProjectStore.setState({ currentProject: project(1080) }),
