@@ -235,19 +235,21 @@ const reasonOf = (error: unknown): FailureReason | undefined =>
       ? 'op_failed'
       : undefined
 
+const isRevision = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0
+
+const nonEmpty = (value: unknown): value is string => typeof value === 'string' && value !== ''
+
 /** The agent fields of a request; an `expectRevision` that is not a revision is refused. */
 function readBatchFields(payload: Record<string, unknown>): BatchFields | string {
   const { batchId, agent, expectRevision } = payload
-  if (
-    expectRevision !== undefined &&
-    !(typeof expectRevision === 'number' && Number.isInteger(expectRevision) && expectRevision >= 0)
-  ) {
+  if (expectRevision !== undefined && !isRevision(expectRevision)) {
     return 'expectRevision must be a whole number of at least 0'
   }
   return {
-    ...(typeof batchId === 'string' && batchId ? { batchId } : {}),
-    ...(typeof agent === 'string' && agent ? { agent } : {}),
-    ...(typeof expectRevision === 'number' ? { expectRevision } : {}),
+    ...(nonEmpty(batchId) ? { batchId } : {}),
+    ...(nonEmpty(agent) ? { agent } : {}),
+    ...(expectRevision !== undefined ? { expectRevision } : {}),
   }
 }
 
