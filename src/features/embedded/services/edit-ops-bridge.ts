@@ -273,23 +273,31 @@ const nonEmpty = (value: unknown): value is string => typeof value === 'string' 
 const INVALID_BATCH_ID = 'batchId must be a string of at least one character'
 
 /**
- * The agent fields of a request; a `batchId` that is not a string of at least
- * one character, an `expectRevision` that is not a revision, or a `commitBy`
- * that is not a time, is refused.
+ * Why a request's agent fields are refused, or null when they are not: a
+ * `batchId` that is not a string of at least one character, an
+ * `expectRevision` that is not a revision, or a `commitBy` that is not a time.
  */
-function readBatchFields(payload: Record<string, unknown>): BatchFields | string {
-  const { batchId, agent, expectRevision } = payload
+function batchFieldsError(payload: Record<string, unknown>): string | null {
+  const { batchId, expectRevision } = payload
   if (batchId !== undefined && !nonEmpty(batchId)) return INVALID_BATCH_ID
   if (expectRevision !== undefined && !isRevision(expectRevision)) {
     return 'expectRevision must be a whole number of at least 0'
   }
+  if (readCommitBy(payload.commitBy) === null) return INVALID_COMMIT_BY
+  return null
+}
+
+/** The agent fields of a request, or why they are refused. */
+function readBatchFields(payload: Record<string, unknown>): BatchFields | string {
+  const error = batchFieldsError(payload)
+  if (error) return error
+  const { batchId, agent, expectRevision } = payload
   const commitBy = readCommitBy(payload.commitBy)
-  if (commitBy === null) return INVALID_COMMIT_BY
   return {
     ...(nonEmpty(batchId) ? { batchId } : {}),
     ...(nonEmpty(agent) ? { agent } : {}),
-    ...(expectRevision !== undefined ? { expectRevision } : {}),
-    ...(commitBy !== undefined ? { commitBy } : {}),
+    ...(isRevision(expectRevision) ? { expectRevision } : {}),
+    ...(typeof commitBy === 'number' ? { commitBy } : {}),
   }
 }
 
