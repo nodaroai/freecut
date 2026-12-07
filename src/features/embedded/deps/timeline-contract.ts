@@ -25,7 +25,4 @@ export {
   restoreSnapshot,
   snapshotsEqual,
 } from '@/features/timeline/stores/commands/snapshot'
-export {
-  getActiveExportSequenceId,
-  getExportableSequence,
-} from '@/features/timeline/stores/actions/export-snapshot'
+export { getExportableSequence } from '@/features/timeline/stores/actions/export-snapshot'

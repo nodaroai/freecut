@@ -15,6 +15,32 @@ const RENDER_FONT_WEIGHTS = [400, 500, 600, 700, 800]
 const PROBE = 'HAMBURGEFONTSIVЖЯЦЩ0123456789'
 const GENERICS = ['monospace', 'serif'] as const
 
+interface Face {
+  family: string
+  weight: number
+  /** Passes in a row that measured it applied. */
+  streak: number
+}
+
+const STABLE_PASSES = 2
+const PASS_GAP_MS = 60
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** Until the document's font loads settle (no timer), or the deadline. */
+async function settledFontLoads(deadline: number): Promise<void> {
+  const ready = document.fonts?.ready
+  if (!ready) return
+  let timer: ReturnType<typeof setTimeout> | undefined
+  await Promise.race([
+    ready,
+    new Promise((resolve) => {
+      timer = setTimeout(resolve, Math.max(0, deadline - Date.now()))
+    }),
+  ])
+  clearTimeout(timer)
+}
+
 /**
  * Block until the requested families are actually being APPLIED by the canvas
  * text renderer, not merely until their FontFace promises settled. Answers the
@@ -37,71 +63,58 @@ const GENERICS = ['monospace', 'serif'] as const
  * like the generic fallback it is stacked on. We compare against two different
  * generics so a family that happens to match one of them cannot fool the check.
  *
- * It waits on timers only, never on animation frames, which a hidden tab does
- * not run; the headless harness adds its own one-frame settle after it.
+ * Every family and weight is checked in the same passes, one short wait
+ * between passes however many there are: a hidden tab runs a timer at most
+ * about once a second, so one wait per face would add up. Before the first
+ * pass it waits for the Font Loading API (`document.fonts.ready`), which needs
+ * no timer. It never waits on animation frames, which a hidden tab does not
+ * run; the headless harness adds its own one-frame settle after it. A face
+ * still unsettled at the deadline is named only if it does not measure as
+ * applied then: one that does is what the canvas draws with.
  */
 export async function awaitFontsApplied(
   families: readonly string[],
   weights: readonly number[],
   timeoutMs = 8000,
 ): Promise<string[]> {
-  const unresolved: string[] = []
-  if (families.length === 0 || typeof document === 'undefined') return unresolved
+  if (families.length === 0 || typeof document === 'undefined') return []
 
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d')
-  if (!ctx) return unresolved
+  if (!ctx) return []
 
   const deadline = Date.now() + timeoutMs
   const measure = (font: string): number => {
     ctx.font = font
     return ctx.measureText(PROBE).width
   }
-
-  for (const family of new Set(families)) {
-    const bare = family.replace(/^["']|["']$/g, '')
-    for (const weight of weights) {
-      if (!(await waitForFaceApplied(measure, bare, weight, deadline))) {
-        unresolved.push(`${bare}:${weight}`)
-      }
-    }
-  }
-  return unresolved
-}
-
-/**
- * True once ONE family+weight measurably differs from the generics it is
- * stacked on, twice in a row.
- *
- * Two consecutive passes, not one: a single pass flips true the moment the face
- * lands in the font cache while the raster path can still be a beat behind —
- * measured as the switch merely MOVING EARLIER (frame 44 -> ~22) rather than
- * disappearing. Requiring the metric to hold across a gap covers the raster path.
- */
-async function waitForFaceApplied(
-  measure: (font: string) => number,
-  family: string,
-  weight: number,
-  deadline: number,
-): Promise<boolean> {
-  const STABLE_PASSES = 2
-  // A family still falling back measures identically to the generic it is stacked
-  // on. Differing from BOTH generics means the face is really in use.
-  const isApplied = (): boolean =>
+  // A family still falling back measures identically to the generic it is
+  // stacked on. Differing from BOTH generics means the face is really in use.
+  const isApplied = ({ family, weight }: Face): boolean =>
     GENERICS.every(
       (generic) =>
         measure(`${weight} 100px "${family}", ${generic}`) !==
         measure(`${weight} 100px ${generic}`),
     )
 
-  let streak = 0
-  while (streak < STABLE_PASSES) {
-    streak = isApplied() ? streak + 1 : 0
-    if (streak >= STABLE_PASSES) return true
-    if (Date.now() >= deadline) return false
-    await new Promise((resolve) => setTimeout(resolve, 60))
+  let pending: Face[] = [...new Set(families)].flatMap((family) => {
+    const bare = family.replace(/^["']|["']$/g, '')
+    return weights.map((weight) => ({ family: bare, weight, streak: 0 }))
+  })
+  await settledFontLoads(deadline)
+
+  // Two consecutive passes, not one: a single pass flips true the moment the
+  // face lands in the font cache while the raster path can still be a beat
+  // behind — measured as the switch merely MOVING EARLIER (frame 44 -> ~22)
+  // rather than disappearing. Requiring the metric to hold across a gap
+  // covers the raster path.
+  for (;;) {
+    for (const face of pending) face.streak = isApplied(face) ? face.streak + 1 : 0
+    pending = pending.filter((face) => face.streak < STABLE_PASSES)
+    if (pending.length === 0 || Date.now() >= deadline) break
+    await pause(Math.min(PASS_GAP_MS, Math.max(0, deadline - Date.now())))
   }
-  return true
+  return pending.filter((face) => !isApplied(face)).map((face) => `${face.family}:${face.weight}`)
 }
 
 /**

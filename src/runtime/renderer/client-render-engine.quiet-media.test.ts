@@ -95,16 +95,25 @@ function stubCanvas() {
   return { canvas: new StubCanvas(640, 360) as unknown as OffscreenCanvas, ctx }
 }
 
-describe('a renderer that does not report missing files', () => {
+// Frames for a parent page use the comparison renderer, which opens only what
+// the asked frames show; export opens everything up front. Both stay quiet.
+const MODES = [
+  { mode: 'export', preload: {} },
+  { mode: 'comparison', preload: { priorityFrame: 0, priorityFrames: [0, 20] } },
+] as const
+
+describe.each(MODES)('a $mode renderer that does not report missing files', ({ mode, preload }) => {
   beforeEach(() => media.resolveMediaUrl.mockClear())
   afterEach(() => vi.unstubAllGlobals())
 
   it('resolves media quietly when asked', async () => {
     const { canvas, ctx } = stubCanvas()
     const renderer = await createCompositionRenderer(COMPOSITION, canvas, ctx, {
+      mode,
       reportBrokenMedia: false,
     })
-    await renderer.preload()
+    await renderer.preload(preload)
+    await renderer.renderFrame(0)
     renderer.dispose()
 
     expect(media.resolveMediaUrl).toHaveBeenCalledWith('gone-image', { reportBroken: false })
@@ -116,9 +125,10 @@ describe('a renderer that does not report missing files', () => {
     const unsubscribe = usePlaybackStore.subscribe(changed)
     const { canvas, ctx } = stubCanvas()
     const renderer = await createCompositionRenderer(COMPOSITION, canvas, ctx, {
+      mode,
       reportBrokenMedia: false,
     })
-    await renderer.preload()
+    await renderer.preload(preload)
     await renderer.renderFrame(0)
     await renderer.renderFrame(20)
     renderer.dispose()
@@ -130,8 +140,9 @@ describe('a renderer that does not report missing files', () => {
 
   it('reports them by default, as before', async () => {
     const { canvas, ctx } = stubCanvas()
-    const renderer = await createCompositionRenderer(COMPOSITION, canvas, ctx)
-    await renderer.preload()
+    const renderer = await createCompositionRenderer(COMPOSITION, canvas, ctx, { mode })
+    await renderer.preload(preload)
+    await renderer.renderFrame(0)
     renderer.dispose()
 
     expect(media.resolveMediaUrl).toHaveBeenCalledWith('gone-image', { reportBroken: true })
@@ -159,9 +170,9 @@ describe('a renderer that does not report missing files', () => {
       { ...COMPOSITION, tracks: [track('t1', [NESTED])] } as CompositionInputProps,
       canvas,
       ctx,
-      { reportBrokenMedia: false },
+      { mode, reportBrokenMedia: false },
     )
-    await renderer.preload()
+    await renderer.preload(preload)
     await renderer.renderFrame(0).catch(() => undefined)
     renderer.dispose()
 

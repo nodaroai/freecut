@@ -1,8 +1,9 @@
 /**
- * What frames for a parent page are drawn from: the open timeline tab as one
- * composition, read in one tick with the revision it is at, and what it needs
- * before it is drawn (its files, read without marking any broken, and its
- * fonts), nested compositions included.
+ * What frames for a parent page are drawn from: the timeline the person has
+ * open, the one NODARO_GET_TIMELINE reads (the drilled-into composition when
+ * they are inside a compound clip), as one composition read in one tick with
+ * the revision it is at; and what it needs before it is drawn (its files, read
+ * without marking any broken, and its fonts), nested compositions included.
  */
 import type { CompositionInputProps } from '@/types/export'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
@@ -11,13 +12,15 @@ import { convertTimelineToComposition } from '../deps/export-contract'
 import { resolveMediaUrl, resolveMediaUrls } from '../deps/media-library-contract'
 import { collectVisibleTextFontFamilies } from '../deps/renderer-contract'
 import {
-  getActiveExportSequenceId,
   getExportableSequence,
+  useCompositionNavigationStore,
   useCompositionsStore,
 } from '../deps/timeline-contract'
 import { getTimelineRevision } from './timeline-revision'
 
 export interface FrameScene {
+  /** The timeline drawn: null for Main, else the open sequence's or composition's id. */
+  sequenceId: string | null
   composition: CompositionInputProps
   /** The timeline revision the scene was read at. */
   revision: number
@@ -28,9 +31,25 @@ export interface FrameScene {
   height: number
 }
 
-/** The open tab's whole timeline (no in/out range), read with its revision in one tick. */
+type Sequence = ReturnType<typeof getExportableSequence>
+
+/**
+ * How long the timeline is: where its live items end, as NODARO_GET_TIMELINE
+ * says (a stored copy's length is only rewritten on navigation). A layer
+ * composition keeps the length it was given.
+ */
+function lengthOf(sequence: Sequence): number {
+  const stored =
+    sequence.id === null ? undefined : useCompositionsStore.getState().compositionById[sequence.id]
+  if (stored?.editorKind === 'composite-2d') return sequence.durationFrames
+  return sequence.items.reduce((end, item) => Math.max(end, item.from + item.durationInFrames), 0)
+}
+
+/** The open timeline, whole (no in/out range), read with its revision in one tick. */
 export function readScene(): FrameScene {
-  const sequence = getExportableSequence(getActiveExportSequenceId())
+  const sequence = getExportableSequence(
+    useCompositionNavigationStore.getState().activeCompositionId,
+  )
   const revision = getTimelineRevision()
   const composition = convertTimelineToComposition(
     structuredClone(sequence.tracks),
@@ -47,10 +66,11 @@ export function readScene(): FrameScene {
     sequence.masterBusDb,
   )
   return {
+    sequenceId: sequence.id,
     composition,
     revision,
     fps: sequence.fps,
-    durationFrames: sequence.durationFrames,
+    durationFrames: lengthOf(sequence),
     width: sequence.width,
     height: sequence.height,
   }

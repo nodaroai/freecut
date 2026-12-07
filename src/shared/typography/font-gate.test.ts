@@ -7,7 +7,10 @@ import { ensureFontsLoaded } from './font-loader'
 
 // A canvas whose text measures like the generic fallback until a family is
 // "applied", which happens after a set number of measurements of it.
-function stubMeasuringCanvas(appliedAfter: Record<string, number>) {
+function stubMeasuringCanvas(
+  appliedAfter: Record<string, number>,
+  appliedNow: (family: string) => boolean = () => false,
+) {
   const seen = new Map<string, number>()
   let font = ''
   const ctx = {
@@ -24,7 +27,8 @@ function stubMeasuringCanvas(appliedAfter: Record<string, number>) {
       const count = (seen.get(family) ?? 0) + 1
       seen.set(family, count)
       const after = appliedAfter[family]
-      return { width: after !== undefined && count > after ? 550 : generic }
+      const applied = (after !== undefined && count > after) || appliedNow(family)
+      return { width: applied ? 550 : generic }
     },
   }
   const create = document.createElement.bind(document)
@@ -57,6 +61,26 @@ describe('the font gate', () => {
       expect.arrayContaining(['Bebas Neue:400', 'Bebas Neue:800']),
     )
     expect(ensureFontsLoaded).toHaveBeenCalledWith(['Bebas Neue'], [400, 500, 600, 700, 800])
+  })
+
+  it('checks every family and weight in the same passes: one wait between passes', async () => {
+    const applied = { Inter: 0, Lora: 0, 'Bebas Neue': 0 }
+    stubMeasuringCanvas(applied)
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+
+    expect(await awaitFontsApplied(Object.keys(applied), [400, 500, 600, 700, 800], 2000)).toEqual(
+      [],
+    )
+    // Fifteen faces, two passes, one wait: a hidden tab's slow timers are paid once.
+    expect(timers.mock.calls.filter(([, ms]) => ms === 60)).toHaveLength(1)
+  })
+
+  it('a face that measures applied when the budget runs out is not named', async () => {
+    // "Late" falls back until the budget is spent, then applies: the canvas
+    // draws with it, so a warning that it did not would be false.
+    const start = Date.now()
+    stubMeasuringCanvas({}, (family) => family === 'Late' && Date.now() - start >= 100)
+    expect(await awaitFontsApplied(['Late'], [400], 100)).toEqual([])
   })
 
   it('has nothing to wait for without text', async () => {
