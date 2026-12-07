@@ -16,6 +16,7 @@ const executeBatch = vi.hoisted(() =>
 )
 const revision = vi.hoisted(() => ({ value: 7 }))
 const nav = vi.hoisted(() => ({ activeCompositionId: null as string | null }))
+const stored = vi.hoisted(() => ({ compositionById: {} as Record<string, unknown> }))
 vi.mock('./timeline-revision', () => ({ getTimelineRevision: () => revision.value }))
 vi.mock('../deps/timeline-contract', () => ({
   useItemsStore: {
@@ -29,7 +30,7 @@ vi.mock('../deps/timeline-contract', () => ({
     getState: () => ({ executeBatch, undoStack: history.undoStack, undo: history.undo }),
   },
   useMarkersStore: { getState: () => ({ markers: [] }) },
-  useCompositionsStore: { getState: () => ({ compositionById: {} }) },
+  useCompositionsStore: { getState: () => stored },
   useSequencesStore: { getState: () => ({ topLevelSequenceIds: [] }) },
   useCompositionNavigationStore: {
     getState: () => ({
@@ -92,6 +93,7 @@ beforeEach(() => {
   history.undoStack.length = 0
   revision.value = 7
   nav.activeCompositionId = null
+  stored.compositionById = {}
   post = vi.spyOn(window.parent, 'postMessage').mockImplementation(() => {})
 })
 afterEach(() => {
@@ -302,29 +304,27 @@ describe('NODARO_APPLY_OPS with a batch id', () => {
     })
   })
 
-  it('an empty batchId is no batch id: nothing is kept, and the answer is the one parents know', async () => {
-    engineOf(() => ({}))
+  it('an empty batchId is refused: nothing is applied', async () => {
+    const apply = vi.fn(() => ({}))
+    engineOf(apply)
 
-    await handleApplyOps(
-      message('NODARO_APPLY_OPS', {
+    for (const batchId of ['', 5, null]) {
+      await handleApplyOps(
+        message('NODARO_APPLY_OPS', {
+          requestId: 'r10',
+          label: 'Cut',
+          ops: [{ op: 'split' }],
+          batchId,
+        }),
+      )
+      expect(lastReply().payload).toEqual({
         requestId: 'r10',
-        label: 'Cut',
-        ops: [{ op: 'split' }],
-        batchId: '',
-      }),
-    )
-
-    expect(Object.keys(lastReply().payload)).toEqual([
-      'requestId',
-      'ok',
-      'results',
-      'recorded',
-      'timeline',
-    ])
-    expect(executeBatch.mock.calls[0]![0]).toEqual({
-      type: 'APPLY_EDIT_OPS',
-      payload: { count: 1, label: 'Cut' },
-    })
+        ok: false,
+        error: { message: 'batchId must be a string of at least one character' },
+      })
+    }
+    expect(apply).not.toHaveBeenCalled()
+    expect(executeBatch).not.toHaveBeenCalled()
 
     await handleApplyOps(
       message('NODARO_APPLY_OPS', { requestId: 'r11', ops: [{ op: 1 }], batchId: '' }),
@@ -420,13 +420,20 @@ describe('NODARO_UNDO_EDIT with a batch id', () => {
     })
   })
 
-  it('an empty batchId undoes by label, as before', async () => {
+  it('an empty batchId is refused: nothing is undone, not even a parent edit on top', async () => {
     history.undoStack.push(batchEntry('Captions'))
 
-    await handleUndoEdit(message('NODARO_UNDO_EDIT', { requestId: 'u6', batchId: '' }))
-
-    expect(history.undo).toHaveBeenCalledTimes(1)
-    expect(Object.keys(lastReply().payload)).toEqual(['requestId', 'undone', 'timeline'])
+    for (const batchId of ['', 5, null]) {
+      await handleUndoEdit(message('NODARO_UNDO_EDIT', { requestId: 'u6', batchId }))
+      expect(lastReply().payload).toEqual({
+        requestId: 'u6',
+        undone: false,
+        error: 'batchId must be a string of at least one character',
+        timeline: expect.any(Object),
+        revision: 7,
+      })
+    }
+    expect(history.undo).not.toHaveBeenCalled()
   })
 
   it('label undo is unchanged', async () => {
@@ -486,6 +493,40 @@ describe('NODARO_GET_TIMELINE', () => {
       message('NODARO_GET_TIMELINE', { requestId: 't8', withOperations: false }),
     )
     expect(lastReply().payload).toMatchObject({ sequenceId: 'compound-1' })
+  })
+
+  it('a layer composition answers the length it was given, as frames draw it, only to the new fields', async () => {
+    nav.activeCompositionId = 'layers-1'
+    stored.compositionById = {
+      'layers-1': { editorKind: 'composite-2d', durationInFrames: 300, width: 1920, height: 1080 },
+    }
+
+    // The items end at 120.
+    await handleGetTimeline(message('NODARO_GET_TIMELINE', { requestId: 't9' }))
+    expect(lastReply().payload.timeline).toMatchObject({ durationInFrames: 120 })
+
+    await handleGetTimeline(
+      message('NODARO_GET_TIMELINE', { requestId: 't10', withOperations: false }),
+    )
+    expect(lastReply().payload.timeline).toMatchObject({ durationInFrames: 300 })
+
+    engineOf(() => ({}))
+    await handleApplyOps(
+      message('NODARO_APPLY_OPS', { requestId: 'r12', ops: [{ op: 'split' }], batchId: 'b_9' }),
+    )
+    expect(lastReply().payload.timeline).toMatchObject({ durationInFrames: 300 })
+    await handleApplyOps(message('NODARO_APPLY_OPS', { requestId: 'r13', ops: [{ op: 'split' }] }))
+    expect(lastReply().payload.timeline).toMatchObject({ durationInFrames: 120 })
+
+    // A compound clip opened for editing ends where its items end.
+    nav.activeCompositionId = 'compound-1'
+    stored.compositionById = {
+      'compound-1': { durationInFrames: 300, width: 1920, height: 1080 },
+    }
+    await handleGetTimeline(
+      message('NODARO_GET_TIMELINE', { requestId: 't11', withOperations: false }),
+    )
+    expect(lastReply().payload.timeline).toMatchObject({ durationInFrames: 120 })
   })
 
   it('a request without withOperations answers exactly as before', async () => {

@@ -318,6 +318,18 @@ function throwIfAborted(signal?: AbortSignal): void {
   throw signal.reason ?? new DOMException('Renderer preload aborted', 'AbortError')
 }
 
+/** `work`, or a rejection as soon as `signal` aborts (the work goes on, unobserved). */
+function unlessAborted<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return work
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () =>
+      reject(signal.reason ?? new DOMException('Renderer preload aborted', 'AbortError'))
+    if (signal.aborted) return onAbort()
+    signal.addEventListener('abort', onAbort, { once: true })
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort))
+  })
+}
+
 function waitForFallbackVideoReady(options: {
   video: HTMLVideoElement
   itemId: string
@@ -622,6 +634,13 @@ export async function createCompositionRenderer(
      * never opens the missing-media dialog.
      */
     reportBrokenMedia?: boolean
+    /**
+     * Comparison mode only: draw a video from the preview's cache of decoded
+     * frames when it holds one near the time (default: true). False draws only
+     * frames this renderer decodes itself, at the time asked, and leaves the
+     * preview's cache untouched.
+     */
+    usePredecodedVideoFrames?: boolean
   } = {},
 ) {
   const { fps, transitions = [], backgroundColor = '#000000', keyframes = [] } = composition
@@ -631,6 +650,8 @@ export async function createCompositionRenderer(
   const isComparisonMode = rendererMode === 'comparison'
   const useProxyMedia = options.useProxyMedia === true
   const reportBrokenMedia = options.reportBrokenMedia ?? true
+  const allowsPredecodedVideoFrames =
+    executionPolicy.allowsPredecodedVideoFrames && options.usePredecodedVideoFrames !== false
   const tracks = resolveCompositionRenderTracks({
     tracks: composition.tracks,
     fps,
@@ -1165,7 +1186,7 @@ export async function createCompositionRenderer(
     useMediabunny,
     mediabunnyDisabledItems,
     mediabunnyFailureCountByItem,
-    allowPredecodedVideoFrames: executionPolicy.allowsPredecodedVideoFrames,
+    allowPredecodedVideoFrames: allowsPredecodedVideoFrames,
     workerPredecodeWaitMs: undefined,
     getResolvedVideoSource: (item, sourceTime, toleranceSeconds) => {
       const registeredSource = videoSourceByItemId.get(item.id)
@@ -1316,7 +1337,7 @@ export async function createCompositionRenderer(
     await Promise.all(
       [...bySource.entries()].map(async ([src, ids]) => {
         throwIfAborted(signal)
-        const success = await sharedVideoExtractors.initSource(src)
+        const success = await unlessAborted(sharedVideoExtractors.initSource(src), signal)
         throwIfAborted(signal)
         if (isDisposed) return
         // Intentional side effect: decode readiness is tracked per shared source,
@@ -1449,7 +1470,7 @@ export async function createCompositionRenderer(
     }
   }
 
-  if (renderMode === 'preview' || isComparisonMode) {
+  if (renderMode === 'preview' || allowsPredecodedVideoFrames) {
     await wirePreviewDecodeAdapter()
   }
 
@@ -2222,7 +2243,7 @@ export async function createCompositionRenderer(
         {
           name: 'animated-webp-frames',
           run: async () => {
-            await preloadAnimatedWebpFrames()
+            await unlessAborted(preloadAnimatedWebpFrames(), signal)
           },
         },
       ]

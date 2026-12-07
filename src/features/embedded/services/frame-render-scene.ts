@@ -16,6 +16,7 @@ import {
   useCompositionNavigationStore,
   useCompositionsStore,
 } from '../deps/timeline-contract'
+import { timelineLength } from './timeline-length'
 import { getTimelineRevision } from './timeline-revision'
 
 export interface FrameScene {
@@ -34,15 +35,15 @@ export interface FrameScene {
 type Sequence = ReturnType<typeof getExportableSequence>
 
 /**
- * How long the timeline is: where its live items end, as NODARO_GET_TIMELINE
- * says (a stored copy's length is only rewritten on navigation). A layer
- * composition keeps the length it was given.
+ * How long the timeline is: where its live items end (a stored copy's length
+ * is only rewritten on navigation), unless it is a layer composition.
  */
 function lengthOf(sequence: Sequence): number {
-  const stored =
-    sequence.id === null ? undefined : useCompositionsStore.getState().compositionById[sequence.id]
-  if (stored?.editorKind === 'composite-2d') return sequence.durationFrames
-  return sequence.items.reduce((end, item) => Math.max(end, item.from + item.durationInFrames), 0)
+  const itemsEnd = sequence.items.reduce(
+    (end, item) => Math.max(end, item.from + item.durationInFrames),
+    0,
+  )
+  return timelineLength(sequence.id, itemsEnd)
 }
 
 /** The open timeline, whole (no in/out range), read with its revision in one tick. */
@@ -107,16 +108,27 @@ async function missingNestedMedia(items: readonly TimelineItem[]): Promise<strin
   return ids.filter((_, index) => !urls[index])
 }
 
+/** `work`, or a rejection as soon as `signal` aborts (the work goes on, unheard). */
+function unlessAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason)
+    if (signal.aborted) return onAbort()
+    signal.addEventListener('abort', onAbort, { once: true })
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort))
+  })
+}
+
 /**
  * Reads the scene's files (without marking any broken) and waits for its
  * fonts to apply. Answers a warning for what will be drawn without them.
+ * Stops waiting as soon as `signal` aborts.
  */
-export async function prepareScene(scene: FrameScene): Promise<string[]> {
+export async function prepareScene(scene: FrameScene, signal: AbortSignal): Promise<string[]> {
   const { composition } = scene
-  composition.tracks = await resolveMediaUrls(composition.tracks, {
-    useProxy: false,
-    reportBroken: false,
-  })
+  composition.tracks = await unlessAborted(
+    resolveMediaUrls(composition.tracks, { useProxy: false, reportBroken: false }),
+    signal,
+  )
   const nested = nestedItems(composition.tracks)
   const missing = new Set<string>()
   for (const track of composition.tracks) {
@@ -125,12 +137,13 @@ export async function prepareScene(scene: FrameScene): Promise<string[]> {
       if (id && !(item as { src?: string }).src) missing.add(id)
     }
   }
-  for (const id of await missingNestedMedia(nested)) missing.add(id)
+  for (const id of await unlessAborted(missingNestedMedia(nested), signal)) missing.add(id)
 
   // The nested clips ride along as one more track: only their text is read.
   const nestedTrack = { items: nested } as unknown as TimelineTrack
-  const unapplied = await loadFontsForRender(
-    collectVisibleTextFontFamilies([...composition.tracks, nestedTrack]),
+  const unapplied = await unlessAborted(
+    loadFontsForRender(collectVisibleTextFontFamilies([...composition.tracks, nestedTrack])),
+    signal,
   )
 
   const warnings: string[] = []

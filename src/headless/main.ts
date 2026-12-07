@@ -91,7 +91,9 @@ async function prepareFonts(
   tracks: CompositionInputProps['tracks'],
 ): Promise<HeadlessRenderWarning[]> {
   const families = collectVisibleTextFontFamilies(tracks)
-  const unresolved = await loadFontsForRender(families)
+  // One face at a time, each given 60 ms between its two passes: the settle
+  // this harness has always had.
+  const unresolved = await loadFontsForRender(families, { minSettlePerFaceMs: 60 })
   // Let the compositor settle one frame before the first rasterisation.
   if (families.length > 0) {
     await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)))

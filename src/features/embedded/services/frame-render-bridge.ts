@@ -4,8 +4,10 @@
  * frames: [{ seconds, frame, width, height, buffer }], warnings?, error?,
  * message?, durationSeconds? }, the JPEG buffers transferred.
  *
- * What the open timeline shows at each time, composited the way export draws
- * it, so a parent's agent can look at its edit. The timeline is the one
+ * What the open timeline shows at each time, so a parent's agent can look at
+ * its edit: its items drawn as export draws them, each video frame decoded at
+ * the time asked (never taken from the preview's cache of decoded frames, which
+ * is left untouched). The timeline is the one
  * NODARO_GET_TIMELINE reads, named by the same `sequenceId` (null for Main,
  * else the open sequence's or the drilled-into composition's id). It renders
  * off-screen with its own renderer: the playhead does not move, playback is
@@ -17,19 +19,23 @@
  * (up to 3 times; after that they are drawn, with a warning).
  *
  * - `seconds`: 1 to FRAMES_MAX times, each at least 0; a time maps to frame
- *   floor(seconds × fps). One at or past the end of the timeline's items
- *   answers `out_of_range` with `durationSeconds`, and nothing is drawn.
+ *   floor(seconds × fps). One at or past the timeline's end answers
+ *   `out_of_range` with `durationSeconds`, and nothing is drawn. The end is
+ *   where its items end; a layer composition's is the length it was given,
+ *   which a NODARO_GET_TIMELINE request with `withOperations` is answered too.
  * - `width`: 320, 480 or 640 (default 640); the height follows the canvas.
  * - `quality`: JPEG quality above 0 and at most 1 (default 0.8).
  * - `revision`: the timeline revision the frames show.
  * - `error`: 'invalid_request' (a field above out of bounds), 'out_of_range',
- *   'tab_hidden' (the tab is hidden and the render made no progress for 10 s:
- *   the browser holds it back until the tab is shown), or 'render_failed' (no
- *   project open, a render error, or no answer within 35 s), with a `message`.
+ *   'tab_hidden' (the tab is hidden and the request's own render made no
+ *   progress for 10 s, not counting its wait for another render: the browser
+ *   holds it back until the tab is shown), or 'render_failed' (no project
+ *   open, a render error, or no answer within 35 s), with a `message`.
  *
  * The timeline is read in turn with the parent's other requests, so it is what
  * their edits left; the drawing then runs apart from them, one render at a
- * time, so an edit, a timeline read or a save never waits for frames.
+ * time, so an edit, a timeline read or a save never waits for frames. A render
+ * given up holds the next one until it has stopped, 5 s at most.
  */
 import { createLogger } from '@/shared/logging/logger'
 import { useProjectStore } from '../deps/projects-contract'
@@ -163,7 +169,7 @@ async function renderFrames(
         durationSeconds: scene.durationFrames / scene.fps,
       }
     }
-    const warnings = await prepareScene(scene)
+    const warnings = await prepareScene(scene, run.controller.signal)
     run.progressAt = Date.now()
 
     const width = request.width
@@ -201,14 +207,19 @@ async function renderFrames(
   }
 }
 
+/** How long the next render waits, at most, for one given up to stop. */
+const STOP_WAIT_MS = 5_000
+
 // Renders run one at a time, apart from the request queue. A render given up
-// at its deadline keeps this until it has really stopped, so two renderers
-// never run at once.
+// keeps this until it has really stopped, or for STOP_WAIT_MS after it was
+// given up, whichever comes first: a step that does not hear the abort cannot
+// hold every later render back.
 let renderLock: Promise<unknown> = Promise.resolve()
 
-function oneRenderAtATime<T>(work: () => Promise<T>): Promise<T> {
-  const result = renderLock.then(work)
-  renderLock = result.catch(() => undefined)
+function oneRenderAtATime<T>(work: () => Promise<T>, stopWaitOver: Promise<void>): Promise<T> {
+  const turn = renderLock
+  const result = turn.then(work)
+  renderLock = turn.then(() => Promise.race([result.catch(() => undefined), stopWaitOver]))
   return result
 }
 
@@ -260,7 +271,8 @@ function stop(run: RenderRun): void {
 
 /**
  * The frames of `first`, one render at a time; given up (the render stopped)
- * when not done within RENDER_TIMEOUT_MS, or when it stalls in a hidden tab.
+ * when not done within RENDER_TIMEOUT_MS of the request, or when its own
+ * render stalls in a hidden tab.
  */
 async function renderWithinDeadline(
   request: FrameRequest,
@@ -274,25 +286,35 @@ async function renderWithinDeadline(
     sequenceId: first.sequenceId,
     progressAt: Date.now(),
   }
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let unwatch = () => {}
-  const givenUp = new Promise<FramesAnswer>((resolve) => {
-    timer = setTimeout(
-      () =>
-        resolve(
-          failure('render_failed', `No frames within ${RENDER_TIMEOUT_MS / 1000} s`, drawnBy(run)),
-        ),
-      RENDER_TIMEOUT_MS,
-    )
-    unwatch = watchHiddenStall(run, () => resolve(failure('tab_hidden', HIDDEN, drawnBy(run))))
-  })
-  const work = oneRenderAtATime(() => renderFrames(request, first, run)).catch(
-    (error: unknown): FramesAnswer => {
-      if (run.cancelled) return failure('render_failed', GIVEN_UP_MESSAGE, drawnBy(run))
-      log.warn('Could not render frames for the parent:', error)
-      return failure('render_failed', messageOf(error), drawnBy(run))
-    },
+  let answerGivenUp!: (answer: FramesAnswer) => void
+  const givenUp = new Promise<FramesAnswer>((resolve) => (answerGivenUp = resolve))
+  let endStopWait!: () => void
+  const stopWaitOver = new Promise<void>((resolve) => (endStopWait = resolve))
+  let stopWaitTimer: ReturnType<typeof setTimeout> | undefined
+  const giveUp = (answer: FramesAnswer) => {
+    answerGivenUp(answer)
+    stopWaitTimer ??= setTimeout(endStopWait, STOP_WAIT_MS)
+  }
+  const timer = setTimeout(
+    () =>
+      giveUp(
+        failure('render_failed', `No frames within ${RENDER_TIMEOUT_MS / 1000} s`, drawnBy(run)),
+      ),
+    RENDER_TIMEOUT_MS,
   )
+  let unwatch = () => {}
+  const work = oneRenderAtATime(() => {
+    // The hidden-tab clock starts with this request's own render, not its turn.
+    if (!run.cancelled) {
+      run.progressAt = Date.now()
+      unwatch = watchHiddenStall(run, () => giveUp(failure('tab_hidden', HIDDEN, drawnBy(run))))
+    }
+    return renderFrames(request, first, run)
+  }, stopWaitOver).catch((error: unknown): FramesAnswer => {
+    if (run.cancelled) return failure('render_failed', GIVEN_UP_MESSAGE, drawnBy(run))
+    log.warn('Could not render frames for the parent:', error)
+    return failure('render_failed', messageOf(error), drawnBy(run))
+  })
   try {
     return await Promise.race([work, givenUp])
   } finally {

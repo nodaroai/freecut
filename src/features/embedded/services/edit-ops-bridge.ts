@@ -9,6 +9,7 @@ import { waitUntilEditable } from './edit-readiness'
 import { executeWithoutHistory, HistoryFreeRefusal } from './history-free-batch'
 import { readTimeline } from './timeline-report'
 import { PARENT_EDIT_COMMAND, recentBatches, undoBatch } from './batch-history'
+import { timelineLength } from './timeline-length'
 import { getTimelineRevision } from './timeline-revision'
 
 const log = createLogger('embedded-edit-ops')
@@ -218,13 +219,27 @@ async function applyRequest(
 
 type FailureReason = 'revision_changed' | 'op_failed'
 
+/**
+ * The timeline answered to a request that sends the agent fields: a layer
+ * composition reports the length it was given, as FREECUT_FRAMES draws it,
+ * where the timeline parents already read reports where its items end.
+ */
+function readAgentTimeline() {
+  const timeline = readTimeline()
+  const { activeCompositionId } = useCompositionNavigationStore.getState()
+  return {
+    ...timeline,
+    durationInFrames: timelineLength(activeCompositionId, timeline.durationInFrames),
+  }
+}
+
 /** Why a request failed, as a request with a `batchId` is told: with the timeline it left. */
 function batchFailure(reason: FailureReason | undefined, index: number | undefined) {
   return {
     ...(reason ? { reason } : {}),
     ...(reason === 'op_failed' && index !== undefined ? { failedIndex: index } : {}),
     revision: getTimelineRevision(),
-    timeline: readTimeline(),
+    timeline: readAgentTimeline(),
   }
 }
 
@@ -240,9 +255,15 @@ const isRevision = (value: unknown): value is number =>
 
 const nonEmpty = (value: unknown): value is string => typeof value === 'string' && value !== ''
 
-/** The agent fields of a request; an `expectRevision` that is not a revision is refused. */
+const INVALID_BATCH_ID = 'batchId must be a string of at least one character'
+
+/**
+ * The agent fields of a request; a `batchId` that is not a string of at least
+ * one character, or an `expectRevision` that is not a revision, is refused.
+ */
 function readBatchFields(payload: Record<string, unknown>): BatchFields | string {
   const { batchId, agent, expectRevision } = payload
+  if (batchId !== undefined && !nonEmpty(batchId)) return INVALID_BATCH_ID
   if (expectRevision !== undefined && !isRevision(expectRevision)) {
     return 'expectRevision must be a whole number of at least 0'
   }
@@ -264,7 +285,8 @@ function readBatchFields(payload: Record<string, unknown>): BatchFields | string
  * - `expectRevision`: apply only if the timeline is still at that revision
  *   (FREECUT_TIMELINE.revision), checked after every operation was prepared.
  * - `batchId` and `agent` are kept in the undo entry (NODARO_UNDO_EDIT
- *   { batchId }, FREECUT_TIMELINE.recentBatches). A request with a `batchId`
+ *   { batchId }, FREECUT_TIMELINE.recentBatches); a `batchId` that is not a
+ *   string of at least one character is refused, and nothing is applied. A request with a `batchId`
  *   is also answered the `revision` the timeline is at after it, and when it
  *   applied nothing: `revision`, `timeline`, and `reason` 'revision_changed',
  *   or 'op_failed' with the `failedIndex` of the operation that failed.
@@ -274,7 +296,7 @@ export function handleApplyOps(event: MessageEvent): Promise<void> {
   const { requestId, label, history, ops } = payload
   if (typeof requestId !== 'string') return Promise.resolve()
   const reply = replyTo(event, requestId)
-  // An empty batchId is no batch id, as it is kept nowhere.
+  // A batchId that is not one is refused, in the answer parents know.
   const extended = nonEmpty(payload.batchId)
   const refuse = (message: string, index?: number, reason?: FailureReason) =>
     reply('FREECUT_OPS_RESULT', {
@@ -319,7 +341,7 @@ export function handleApplyOps(event: MessageEvent): Promise<void> {
     reply('FREECUT_OPS_RESULT', {
       ok: true,
       ...outcome,
-      timeline: readTimeline(),
+      timeline: extended ? readAgentTimeline() : readTimeline(),
       ...(extended ? { revision: getTimelineRevision() } : {}),
     })
   }
@@ -353,7 +375,8 @@ function topEditRequestLabel(): string | null {
  * `reason` 'nothing_to_undo', or 'not_on_top' with the `top` entry
  * ({ label, batchId?, agent? }; no agent when the person made it). Like an
  * edit, it waits until the editor is free (no drag held), and otherwise
- * answers `undone: false` with an `error`.
+ * answers `undone: false` with an `error`. A `batchId` that is not a string
+ * of at least one character undoes nothing: `undone: false` with an `error`.
  */
 export function handleUndoEdit(event: MessageEvent): Promise<void> {
   const { requestId, label, batchId } = (event.data?.payload ?? {}) as {
@@ -363,16 +386,18 @@ export function handleUndoEdit(event: MessageEvent): Promise<void> {
   }
   if (typeof requestId !== 'string') return Promise.resolve()
   const run = async () => {
-    if (nonEmpty(batchId)) {
+    if (batchId !== undefined) {
       // A drag records its undo entry when it ends: undoing under it would
       // fold the batch back into the drag's entry.
-      const outcome = await waitUntilEditable().then(
-        () => undoBatch(batchId),
-        (error: unknown) => ({ undone: false as const, error: messageOf(error) }),
-      )
+      const outcome = !nonEmpty(batchId)
+        ? { undone: false as const, error: INVALID_BATCH_ID }
+        : await waitUntilEditable().then(
+            () => undoBatch(batchId),
+            (error: unknown) => ({ undone: false as const, error: messageOf(error) }),
+          )
       replyTo(event, requestId)('FREECUT_UNDO_RESULT', {
         ...outcome,
-        timeline: readTimeline(),
+        timeline: readAgentTimeline(),
         revision: getTimelineRevision(),
       })
       return
@@ -412,7 +437,10 @@ async function operationCatalog(): Promise<CatalogAnswer> {
  * timeline's `revision`; `sequenceId`, the timeline read (null for Main, else
  * the open sequence's or the drilled-into composition's id, as FREECUT_FRAMES
  * names the one it drew); and `recentBatches`, the newest ten undo entries of
- * the open tab, newest first ({ label, batchId?, agent? }). With `true`, also
+ * the open tab, newest first ({ label, batchId?, agent? }). Its `timeline`
+ * reports a layer composition's `durationInFrames` as the length it was given,
+ * the length FREECUT_FRAMES draws to (and so does the `timeline` of an edit or
+ * undo request sent with a `batchId`). With `true`, also
  * `operations`: one { op, fields, does } per edit operation the editor runs,
  * or `operations: null` and an `operationsError` when they cannot load.
  */
@@ -425,9 +453,10 @@ export function handleGetTimeline(event: MessageEvent): Promise<void> {
   const run = async () => {
     const catalog = withOperations === true ? await operationCatalog() : {}
     // Read together, after the only await: the timeline and its revision match.
+    const extended = typeof withOperations === 'boolean'
     replyTo(event, requestId)('FREECUT_TIMELINE', {
-      timeline: readTimeline(),
-      ...(typeof withOperations === 'boolean'
+      timeline: extended ? readAgentTimeline() : readTimeline(),
+      ...(extended
         ? {
             revision: getTimelineRevision(),
             sequenceId: useCompositionNavigationStore.getState().activeCompositionId,

@@ -1,8 +1,13 @@
 /**
  * Draws frames for a parent page with a renderer of their own, off-screen, as
- * JPEG bytes. It is the renderer the preview's frame comparison uses: it draws
- * export-quality pixels with decoders of its own (never the preview's), and
- * opens only the files the asked frames show.
+ * JPEG bytes. It is the renderer in the mode the preview's frame comparison
+ * uses, less one thing: it never draws a video from the preview's cache of
+ * decoded frames (`usePredecodedVideoFrames: false`), so every video frame is
+ * decoded by this renderer's own decoders at the time asked, and the preview's
+ * cache is left untouched. Items are drawn as export draws them. Its preload
+ * is that mode's narrow one: the images, Lottie animations and videos (nested
+ * ones included) of the items the asked frames show; animated WebP frames are
+ * read for every WebP item.
  */
 import type { CompositionInputProps } from '@/types/export'
 import { downscaleCanvas, importCompositionRenderer } from '../deps/renderer-contract'
@@ -61,6 +66,7 @@ export async function drawFrames(
   const renderer = await createCompositionRenderer(composition, canvas, ctx, {
     mode: 'comparison',
     reportBrokenMedia: false,
+    usePredecodedVideoFrames: false,
   })
   let disposed = false
   const dispose = () => {

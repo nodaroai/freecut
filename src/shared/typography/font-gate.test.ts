@@ -57,7 +57,7 @@ describe('the font gate', () => {
 
   it('loads the families first, then answers what is still not applied', async () => {
     stubMeasuringCanvas({})
-    expect(await loadFontsForRender(['Bebas Neue'], 100)).toEqual(
+    expect(await loadFontsForRender(['Bebas Neue'], { timeoutMs: 100 })).toEqual(
       expect.arrayContaining(['Bebas Neue:400', 'Bebas Neue:800']),
     )
     expect(ensureFontsLoaded).toHaveBeenCalledWith(['Bebas Neue'], [400, 500, 600, 700, 800])
@@ -75,12 +75,41 @@ describe('the font gate', () => {
     expect(timers.mock.calls.filter(([, ms]) => ms === 60)).toHaveLength(1)
   })
 
-  it('a face that measures applied when the budget runs out is not named', async () => {
-    // "Late" falls back until the budget is spent, then applies: the canvas
-    // draws with it, so a warning that it did not would be false.
+  it('a face measured applied only once when the budget runs out is still named', async () => {
+    // "Late" falls back until the budget is spent, then measures applied once:
+    // one pass is not two in a row, so the raster path may still be behind.
     const start = Date.now()
     stubMeasuringCanvas({}, (family) => family === 'Late' && Date.now() - start >= 100)
-    expect(await awaitFontsApplied(['Late'], [400], 100)).toEqual([])
+    expect(await awaitFontsApplied(['Late'], [400], 100)).toEqual(['Late:400'])
+  })
+
+  it('with a settle per face, checks one face at a time and waits that long for each', async () => {
+    // The headless harness's gate: every face waits its own settle between its
+    // two passes, and the page's other font loads are not waited on.
+    Object.defineProperty(document, 'fonts', {
+      configurable: true,
+      value: { ready: new Promise(() => {}) },
+    })
+    const applied = { Inter: 0, Lora: 0 }
+    stubMeasuringCanvas(applied)
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    try {
+      expect(
+        await awaitFontsApplied(Object.keys(applied), [400, 700], 2000, { minSettlePerFaceMs: 60 }),
+      ).toEqual([])
+    } finally {
+      delete (document as unknown as { fonts?: unknown }).fonts
+    }
+    expect(
+      timers.mock.calls.map(([, ms]) => ms).filter((ms) => ms !== 0 && ms !== undefined),
+    ).toEqual([60, 60, 60, 60])
+  })
+
+  it('with a settle per face, the budget is shared: a face reached after it is spent is named', async () => {
+    stubMeasuringCanvas({ Inter: 0 })
+    expect(
+      await awaitFontsApplied(['Missing Sans', 'Inter'], [400], 150, { minSettlePerFaceMs: 60 }),
+    ).toEqual(['Missing Sans:400', 'Inter:400'])
   })
 
   it('does not let font loads elsewhere in the page hold it up', async () => {

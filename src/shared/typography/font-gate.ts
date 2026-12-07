@@ -74,14 +74,18 @@ async function settledFontLoads(deadline: number): Promise<void> {
  * pass it waits briefly (at most READY_WAIT_MS) for the Font Loading API
  * (`document.fonts.ready`), which needs no timer when the loads settle. It
  * never waits on animation frames, which a hidden tab does not run; the
- * headless harness adds its own one-frame settle after it. A face still
- * unsettled at the deadline is named only if it does not measure as applied
- * then: one that does is what the canvas draws with.
+ * headless harness adds its own one-frame settle after it. A face that has
+ * not measured applied twice in a row by the deadline is named.
+ *
+ * With `minSettlePerFaceMs` (the headless harness) it checks one face at a
+ * time instead, waiting that long between each face's passes, and does not
+ * wait on `document.fonts.ready`.
  */
 export async function awaitFontsApplied(
   families: readonly string[],
   weights: readonly number[],
   timeoutMs = 8000,
+  options: { minSettlePerFaceMs?: number } = {},
 ): Promise<string[]> {
   if (families.length === 0 || typeof document === 'undefined') return []
 
@@ -103,24 +107,60 @@ export async function awaitFontsApplied(
         measure(`${weight} 100px ${generic}`),
     )
 
-  let pending: Face[] = [...new Set(families)].flatMap((family) => {
+  const faces: Face[] = [...new Set(families)].flatMap((family) => {
     const bare = family.replace(/^["']|["']$/g, '')
     return weights.map((weight) => ({ family: bare, weight, streak: 0 }))
   })
-  await settledFontLoads(Math.min(deadline, Date.now() + READY_WAIT_MS))
+  const unsettled =
+    options.minSettlePerFaceMs === undefined
+      ? await settleTogether(faces, isApplied, deadline)
+      : await settleOneAtATime(faces, isApplied, deadline, options.minSettlePerFaceMs)
+  return unsettled.map((face) => `${face.family}:${face.weight}`)
+}
 
-  // Two consecutive passes, not one: a single pass flips true the moment the
-  // face lands in the font cache while the raster path can still be a beat
-  // behind — measured as the switch merely MOVING EARLIER (frame 44 -> ~22)
-  // rather than disappearing. Requiring the metric to hold across a gap
-  // covers the raster path.
+/**
+ * Checks every face in the same passes, a short wait apart; answers the faces
+ * that have not measured applied twice in a row by `deadline`.
+ *
+ * Two consecutive passes, not one: a single pass flips true the moment the
+ * face lands in the font cache while the raster path can still be a beat
+ * behind — measured as the switch merely MOVING EARLIER (frame 44 -> ~22)
+ * rather than disappearing. Requiring the metric to hold across a gap covers
+ * the raster path.
+ */
+async function settleTogether(
+  faces: Face[],
+  isApplied: (face: Face) => boolean,
+  deadline: number,
+): Promise<Face[]> {
+  await settledFontLoads(Math.min(deadline, Date.now() + READY_WAIT_MS))
+  let pending = faces
   for (;;) {
     for (const face of pending) face.streak = isApplied(face) ? face.streak + 1 : 0
     pending = pending.filter((face) => face.streak < STABLE_PASSES)
-    if (pending.length === 0 || Date.now() >= deadline) break
+    if (pending.length === 0 || Date.now() >= deadline) return pending
     await pause(Math.min(PASS_GAP_MS, Math.max(0, deadline - Date.now())))
   }
-  return pending.filter((face) => !isApplied(face)).map((face) => `${face.family}:${face.weight}`)
+}
+
+/**
+ * Checks one face at a time until it measures applied twice in a row,
+ * `settleMs` apart; answers the faces that had not by `deadline`.
+ */
+async function settleOneAtATime(
+  faces: Face[],
+  isApplied: (face: Face) => boolean,
+  deadline: number,
+  settleMs: number,
+): Promise<Face[]> {
+  for (const face of faces) {
+    for (;;) {
+      face.streak = isApplied(face) ? face.streak + 1 : 0
+      if (face.streak >= STABLE_PASSES || Date.now() >= deadline) break
+      await pause(settleMs)
+    }
+  }
+  return faces.filter((face) => face.streak < STABLE_PASSES)
 }
 
 /**
@@ -129,11 +169,13 @@ export async function awaitFontsApplied(
  */
 export async function loadFontsForRender(
   families: readonly string[],
-  timeoutMs?: number,
+  options: { timeoutMs?: number; minSettlePerFaceMs?: number } = {},
 ): Promise<string[]> {
   if (families.length === 0) return []
   // Without this the Canvas text renderer draws with an unregistered family and
   // Chrome silently falls back to a generic sans-serif. No-ops offline.
   await ensureFontsLoaded([...families], RENDER_FONT_WEIGHTS)
-  return awaitFontsApplied(families, RENDER_FONT_WEIGHTS, timeoutMs)
+  return awaitFontsApplied(families, RENDER_FONT_WEIGHTS, options.timeoutMs, {
+    minSettlePerFaceMs: options.minSettlePerFaceMs,
+  })
 }

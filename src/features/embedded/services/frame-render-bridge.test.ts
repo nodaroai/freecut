@@ -237,10 +237,11 @@ describe('NODARO_RENDER_FRAMES', () => {
     await send({ seconds: [2, 0.5, 2], width: 320 })
 
     expect(render.create).toHaveBeenCalledTimes(1)
-    // The comparison renderer, opening only what the asked frames show.
+    // The comparison renderer's narrow preload, never the preview's decoded frames.
     expect(render.create.mock.calls[0]![3]).toEqual({
       mode: 'comparison',
       reportBrokenMedia: false,
+      usePredecodedVideoFrames: false,
     })
     expect(render.renderer.preload).toHaveBeenCalledWith({
       priorityFrame: 15,
@@ -318,7 +319,7 @@ describe('NODARO_RENDER_FRAMES', () => {
       expect.anything(),
       expect.anything(),
       expect.anything(),
-      { mode: 'comparison', reportBrokenMedia: false },
+      { mode: 'comparison', reportBrokenMedia: false, usePredecodedVideoFrames: false },
     )
     expect(markBroken).not.toHaveBeenCalled()
     expect(lastAnswer()[0].payload).toMatchObject({
@@ -531,6 +532,41 @@ describe('NODARO_RENDER_FRAMES', () => {
     expect(lastAnswer()[0].payload).toMatchObject({ ok: true })
   })
 
+  it('a render given up that never stops holds the next one 5 s at most', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    // A draw that ignores the abort and never ends.
+    render.renderer.renderFrame.mockImplementationOnce(() => new Promise(() => {}))
+
+    const first = send({ seconds: [0] })
+    await vi.advanceTimersByTimeAsync(35_000)
+    await first
+    expect(lastAnswer()[0].payload).toMatchObject({ ok: false, error: 'render_failed' })
+
+    const second = send({ seconds: [1] })
+    await vi.advanceTimersByTimeAsync(4_999)
+    expect(render.create).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    await second
+    expect(render.create).toHaveBeenCalledTimes(2)
+    expect(lastAnswer()[0].payload).toMatchObject({ ok: true })
+  })
+
+  it('a render given up while its fonts load stops there: the next one starts at once', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    render.fonts.mockImplementationOnce(() => new Promise(() => {}))
+
+    const first = send({ seconds: [0] })
+    await vi.advanceTimersByTimeAsync(35_000)
+    await first
+    expect(lastAnswer()[0].payload).toMatchObject({ ok: false, error: 'render_failed' })
+
+    const second = send({ seconds: [1] })
+    await vi.advanceTimersByTimeAsync(0)
+    await second
+    expect(render.create).toHaveBeenCalledTimes(1)
+    expect(lastAnswer()[0].payload).toMatchObject({ ok: true })
+  })
+
   it('a request given up while it waited for the renderer never makes one', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const drawing = held()
@@ -591,6 +627,25 @@ describe('NODARO_RENDER_FRAMES', () => {
       message: expect.stringContaining('show the tab'),
     })
     expect(signal?.aborted).toBe(true)
+  })
+
+  it('in a hidden tab, the 10 s count from when this request starts to draw, not its wait', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    // The first render draws three frames, 4 s each: slow, but never stalled.
+    for (let n = 0; n < 3; n += 1) {
+      render.renderer.renderFrame.mockImplementationOnce(
+        () => new Promise<void>((resolve) => setTimeout(resolve, 4_000)),
+      )
+    }
+
+    const first = send({ seconds: [0, 1, 2] })
+    const second = send({ seconds: [0] })
+    await vi.advanceTimersByTimeAsync(12_000)
+    await Promise.all([first, second])
+    visibility.mockRestore()
+
+    expect(answers().map(([posted]) => posted.payload.ok)).toEqual([true, true])
   })
 
   it('a visible tab is not given up as hidden', async () => {
