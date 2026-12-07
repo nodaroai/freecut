@@ -38,6 +38,12 @@ export async function importFile(file: ImportFile, projectId: string): Promise<I
   }
 }
 
+/** The files a NODARO_IMPORT_FILES payload carries: none when `files` is not a list. */
+export function filesOf(payload: { files?: unknown } | undefined): ImportFile[] {
+  const files = payload?.files
+  return Array.isArray(files) ? files : []
+}
+
 export const mediaIdOf = (outcome: ImportOutcome): string | null =>
   'mediaId' in outcome ? outcome.mediaId : null
 
@@ -56,11 +62,12 @@ export interface ImportAnswer {
  * Files without a ref are not listed. An import without a `requestId` is not
  * answered at all, as before: null.
  */
-export function importAnswerFor(event: MessageEvent, sentFiles: unknown): ImportAnswer | null {
+export function importAnswerFor(
+  event: MessageEvent,
+  files: ReadonlyArray<ImportFile>,
+): ImportAnswer | null {
   const requestId: unknown = event.data?.payload?.requestId
   if (typeof requestId !== 'string') return null
-  // Whatever a parent sent as `files`, it is answered.
-  const files: ReadonlyArray<ImportFile> = Array.isArray(sentFiles) ? sentFiles : []
   const outcomes = new Map<number, ImportOutcome>()
   let sent = false
   return {

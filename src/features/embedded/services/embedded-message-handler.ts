@@ -40,6 +40,7 @@ import { handleStudio } from './studio-message'
 import { handleActivity } from '../components/studio/activity-log'
 import { handleRenderFrames } from './frame-render-bridge'
 import {
+  filesOf,
   importAnswerFor,
   importFile,
   mediaIdOf,
@@ -566,7 +567,7 @@ async function waitForProjectSwitch() {
 
 // A parent that sent a requestId is answered once, whatever happens below.
 async function handleImportFiles(event: MessageEvent) {
-  const files: ImportFile[] | undefined = event.data.payload?.files
+  const files = filesOf(event.data.payload)
   const answer = importAnswerFor(event, files)
   try {
     await importFiles(files, answer)
@@ -575,8 +576,8 @@ async function handleImportFiles(event: MessageEvent) {
   }
 }
 
-async function importFiles(files: ImportFile[] | undefined, answer: ImportAnswer | null) {
-  if (!files?.length) return
+async function importFiles(files: ImportFile[], answer: ImportAnswer | null) {
+  if (files.length === 0) return
   await waitForProjectSwitch()
   const settlers = claimRefs(files)
 
