@@ -83,6 +83,22 @@ describe('the font gate', () => {
     expect(await awaitFontsApplied(['Late'], [400], 100)).toEqual([])
   })
 
+  it('does not let font loads elsewhere in the page hold it up', async () => {
+    // The page is loading some other font that never settles: fonts.ready stays pending.
+    Object.defineProperty(document, 'fonts', {
+      configurable: true,
+      value: { ready: new Promise(() => {}) },
+    })
+    stubMeasuringCanvas({ Inter: 0 })
+    const start = Date.now()
+    try {
+      expect(await awaitFontsApplied(['Inter'], [400], 5000)).toEqual([])
+    } finally {
+      delete (document as unknown as { fonts?: unknown }).fonts
+    }
+    expect(Date.now() - start).toBeLessThan(1000)
+  })
+
   it('has nothing to wait for without text', async () => {
     expect(await loadFontsForRender([])).toEqual([])
   })

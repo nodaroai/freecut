@@ -24,10 +24,15 @@ interface Face {
 
 const STABLE_PASSES = 2
 const PASS_GAP_MS = 60
+/**
+ * The longest wait for the page's other font loads to settle: `ready` covers
+ * every load in the document, not only these faces, which are already loaded.
+ */
+const READY_WAIT_MS = 300
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-/** Until the document's font loads settle (no timer), or the deadline. */
+/** Until the document's font loads settle (no timer), or `deadline`. */
 async function settledFontLoads(deadline: number): Promise<void> {
   const ready = document.fonts?.ready
   if (!ready) return
@@ -66,8 +71,8 @@ async function settledFontLoads(deadline: number): Promise<void> {
  * Every family and weight is checked in the same passes, one short wait
  * between passes however many there are: a hidden tab runs a timer at most
  * about once a second, so one wait per face would add up. Before the first
- * pass it waits for the Font Loading API (`document.fonts.ready`), which needs
- * no timer. It never waits on animation frames, which a hidden tab does not
+ * pass it waits briefly (at most READY_WAIT_MS) for the Font Loading API
+ * (`document.fonts.ready`), which needs no timer when the loads settle. It never waits on animation frames, which a hidden tab does not
  * run; the headless harness adds its own one-frame settle after it. A face
  * still unsettled at the deadline is named only if it does not measure as
  * applied then: one that does is what the canvas draws with.
@@ -101,7 +106,7 @@ export async function awaitFontsApplied(
     const bare = family.replace(/^["']|["']$/g, '')
     return weights.map((weight) => ({ family: bare, weight, streak: 0 }))
   })
-  await settledFontLoads(deadline)
+  await settledFontLoads(Math.min(deadline, Date.now() + READY_WAIT_MS))
 
   // Two consecutive passes, not one: a single pass flips true the moment the
   // face lands in the font cache while the raster path can still be a beat
