@@ -114,6 +114,13 @@ describe('FREECUT_IMPORT_RESULT', () => {
     })
   })
 
+  it('an import whose files are not a list still answers once', async () => {
+    send({ requestId: 'add_3', files: 'not a list' })
+
+    await vi.waitFor(() => expect(answers()).toHaveLength(1))
+    expect(answers()[0]![0].payload).toEqual({ requestId: 'add_3', imported: [], failed: [] })
+  })
+
   it('an import without a requestId answers nothing, as before', async () => {
     const loadsBefore = library.loads
     send({ files: [file('c.mp4', 'r-c')] })

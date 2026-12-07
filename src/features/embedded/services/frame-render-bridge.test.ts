@@ -24,7 +24,8 @@ const render = vi.hoisted(() => {
     ),
   }
 })
-vi.mock('../deps/renderer-contract', () => ({
+vi.mock('../deps/renderer-contract', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../deps/renderer-contract')>()),
   importCompositionRenderer: async () => ({ createCompositionRenderer: render.create }),
   downscaleCanvas: (_source: unknown, _w: number, _h: number, width: number, height: number) => ({
     convertToBlob: async ({ type, quality }: { type: string; quality: number }) => ({
@@ -32,23 +33,28 @@ vi.mock('../deps/renderer-contract', () => ({
         new TextEncoder().encode(`${type} ${quality} ${width}x${height}`).buffer,
     }),
   }),
-  collectVisibleTextFontFamilies: () => ['Inter'],
 }))
 vi.mock('@/shared/typography/font-gate', () => ({ loadFontsForRender: render.fonts }))
 vi.mock('../deps/media-library-contract', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../deps/media-library-contract')>()),
   resolveMediaUrls: render.resolve,
+  resolveMediaUrl: async (id: string) => (id.startsWith('gone') ? '' : `blob:${id}`),
 }))
 const timeline = vi.hoisted(() => ({ sequence: null as unknown }))
 vi.mock('../deps/timeline-contract', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../deps/timeline-contract')>()),
   getActiveExportSequenceId: () => null,
-  getExportableSequence: () => timeline.sequence,
+  getExportableSequence: () => {
+    if (timeline.sequence instanceof Error) throw timeline.sequence
+    return timeline.sequence
+  },
 }))
-vi.mock('./timeline-revision', () => ({ getTimelineRevision: () => 7 }))
+const revision = vi.hoisted(() => ({ value: 7 }))
+vi.mock('./timeline-revision', () => ({ getTimelineRevision: () => revision.value }))
 
 import { useProjectStore } from '../deps/projects-contract'
 import { useMediaLibraryStore } from '../deps/media-library-contract'
+import { useCompositionsStore } from '../deps/timeline-contract'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { enqueueRequest } from './edit-ops-bridge'
 import { handleRenderFrames } from './frame-render-bridge'
@@ -62,11 +68,12 @@ const send = (payload: Record<string, unknown>) =>
     }),
   )
 
-/** A 3 s timeline at 30 fps on a 1920×1080 canvas, holding one picture clip. */
-function sequenceOf(mediaId = 'still', durationFrames = 90) {
+/** A 3 s timeline at 30 fps on a 1920×1080 canvas, holding one picture clip (and `more`). */
+function sequenceOf(mediaId = 'still', durationFrames = 90, more: object[] = []) {
   const items =
     durationFrames > 0
       ? [
+          ...more,
           {
             id: 'clip',
             type: 'image',
@@ -130,8 +137,21 @@ const answers = () =>
 const lastAnswer = () => answers().at(-1)!
 const text = (buffer: ArrayBuffer) => new TextDecoder().decode(buffer)
 
+const textClip = (fontFamily: string) => ({
+  id: `text-${fontFamily}`,
+  type: 'text',
+  trackId: 't1',
+  from: 0,
+  durationInFrames: 90,
+  label: 'Title',
+  text: 'Hello',
+  fontFamily,
+})
+
 beforeEach(() => {
   vi.clearAllMocks()
+  revision.value = 7
+  useCompositionsStore.setState({ compositionById: {} } as never)
   timeline.sequence = sequenceOf()
   useProjectStore.setState({
     currentProject: { id: 'p1', name: 'Cut', metadata: { width: 1920, height: 1080, fps: 30 } },
@@ -236,6 +256,7 @@ describe('NODARO_RENDER_FRAMES', () => {
   })
 
   it('names fonts that never applied in warnings', async () => {
+    timeline.sequence = sequenceOf('still', 90, [textClip('Inter')])
     render.fonts.mockResolvedValueOnce(['Inter:700'])
     await send({ seconds: [1] })
 
@@ -243,6 +264,82 @@ describe('NODARO_RENDER_FRAMES', () => {
     expect(lastAnswer()[0].payload).toMatchObject({
       ok: true,
       warnings: ['Fonts not applied, drawn with a fallback: Inter:700'],
+    })
+  })
+
+  it('reads the files and fonts of nested compositions too', async () => {
+    const nest = {
+      id: 'nest',
+      type: 'composition',
+      trackId: 't1',
+      from: 0,
+      durationInFrames: 90,
+      label: 'Nest',
+      compositionId: 'c1',
+      compositionWidth: 1920,
+      compositionHeight: 1080,
+    }
+    useCompositionsStore.setState({
+      compositionById: {
+        c1: {
+          id: 'c1',
+          items: [textClip('Bebas Neue'), { ...nest, id: 'deeper', compositionId: 'c2' }],
+        },
+        c2: {
+          id: 'c2',
+          items: [{ id: 'logo', type: 'image', mediaId: 'gone-logo', trackId: 'n' }],
+        },
+      },
+    } as never)
+    timeline.sequence = sequenceOf('still', 90, [nest])
+
+    await send({ seconds: [0] })
+
+    expect(render.fonts).toHaveBeenCalledWith(['Bebas Neue'])
+    expect(lastAnswer()[0].payload).toMatchObject({
+      ok: true,
+      warnings: ['Media not found, drawn without it: gone-logo'],
+    })
+  })
+
+  it('prepares the frames again when the timeline changed before the renderer read it', async () => {
+    render.renderer.preload.mockImplementationOnce(async () => {
+      revision.value += 1 // the person edited a nested composition meanwhile
+    })
+
+    await send({ seconds: [1] })
+
+    expect(render.create).toHaveBeenCalledTimes(2)
+    expect(render.renderer.dispose).toHaveBeenCalledTimes(2)
+    expect(render.renderer.renderFrame).toHaveBeenCalledTimes(1)
+    expect(lastAnswer()[0].payload).toMatchObject({ ok: true, revision: 8 })
+    expect(lastAnswer()[0].payload).not.toHaveProperty('warnings')
+  })
+
+  it('draws after three changes in a row, and says the frames may be newer', async () => {
+    render.renderer.preload.mockImplementation(async () => {
+      revision.value += 1
+    })
+
+    await send({ seconds: [1] })
+    render.renderer.preload.mockImplementation(async () => {})
+
+    expect(render.create).toHaveBeenCalledTimes(3)
+    expect(lastAnswer()[0].payload).toMatchObject({
+      ok: true,
+      revision: 9,
+      warnings: [expect.stringContaining('kept changing')],
+    })
+  })
+
+  it('answers render_failed when the timeline cannot be read', async () => {
+    timeline.sequence = new Error('no such tab')
+    await send({ seconds: [0] })
+    expect(lastAnswer()[0].payload).toMatchObject({
+      ok: false,
+      frames: [],
+      error: 'render_failed',
+      message: 'no such tab',
     })
   })
 

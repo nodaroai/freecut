@@ -567,7 +567,7 @@ async function waitForProjectSwitch() {
 // A parent that sent a requestId is answered once, whatever happens below.
 async function handleImportFiles(event: MessageEvent) {
   const files: ImportFile[] | undefined = event.data.payload?.files
-  const answer = importAnswerFor(event, files ?? [])
+  const answer = importAnswerFor(event, files)
   try {
     await importFiles(files, answer)
   } finally {

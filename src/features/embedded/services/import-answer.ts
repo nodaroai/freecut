@@ -56,12 +56,11 @@ export interface ImportAnswer {
  * Files without a ref are not listed. An import without a `requestId` is not
  * answered at all, as before: null.
  */
-export function importAnswerFor(
-  event: MessageEvent,
-  files: ReadonlyArray<ImportFile>,
-): ImportAnswer | null {
+export function importAnswerFor(event: MessageEvent, sentFiles: unknown): ImportAnswer | null {
   const requestId: unknown = event.data?.payload?.requestId
   if (typeof requestId !== 'string') return null
+  // Whatever a parent sent as `files`, it is answered.
+  const files: ReadonlyArray<ImportFile> = Array.isArray(sentFiles) ? sentFiles : []
   const outcomes = new Map<number, ImportOutcome>()
   let sent = false
   return {

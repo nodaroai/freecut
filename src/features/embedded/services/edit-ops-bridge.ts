@@ -350,7 +350,9 @@ function topEditRequestLabel(): string | null {
  * NODARO_UNDO_EDIT { requestId, batchId } undoes that batch only while it is
  * the newest entry, and answers the `revision` too; when it does not:
  * `reason` 'nothing_to_undo', or 'not_on_top' with the `top` entry
- * ({ label, batchId?, agent? }; no agent when the person made it).
+ * ({ label, batchId?, agent? }; no agent when the person made it). Like an
+ * edit, it waits until the editor is free (no drag held), and otherwise
+ * answers `undone: false` with an `error`.
  */
 export function handleUndoEdit(event: MessageEvent): Promise<void> {
   const { requestId, label, batchId } = (event.data?.payload ?? {}) as {
@@ -359,9 +361,14 @@ export function handleUndoEdit(event: MessageEvent): Promise<void> {
     batchId?: unknown
   }
   if (typeof requestId !== 'string') return Promise.resolve()
-  const run = () => {
+  const run = async () => {
     if (typeof batchId === 'string') {
-      const outcome = undoBatch(batchId)
+      // A drag records its undo entry when it ends: undoing under it would
+      // fold the batch back into the drag's entry.
+      const outcome = await waitUntilEditable().then(
+        () => undoBatch(batchId),
+        (error: unknown) => ({ undone: false as const, error: messageOf(error) }),
+      )
       replyTo(event, requestId)('FREECUT_UNDO_RESULT', {
         ...outcome,
         timeline: readTimeline(),

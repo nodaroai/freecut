@@ -7,9 +7,12 @@
  * What the open timeline tab shows at each time, composited the way export
  * draws it, so a parent's agent can look at its edit. It renders off-screen
  * with its own renderer: the playhead does not move, playback is not touched,
- * and a file that cannot be read is left out (named in `warnings`) without
- * marking it broken or opening the missing-media dialog. Text is drawn only
- * once its fonts apply; a family that never does is named in `warnings`.
+ * and a file that cannot be read (nested compositions included) is left out,
+ * named in `warnings`, without marking it broken or opening the missing-media
+ * dialog. Text is drawn only once its fonts apply; a family that never does is
+ * named in `warnings`. When the timeline changes while the frames are being
+ * prepared, they are prepared again from the new timeline (up to 3 times;
+ * after that they are drawn, with a warning).
  *
  * - `seconds`: 1 to FRAMES_MAX times, each at least 0; a time maps to frame
  *   floor(seconds × fps). One past the timeline's end answers `out_of_range`
@@ -24,30 +27,29 @@
  * It waits its turn behind the parent's edit requests, so it draws what they left.
  */
 import type { CompositionInputProps } from '@/types/export'
-import type { TimelineTrack } from '@/types/timeline'
 import { createLogger } from '@/shared/logging/logger'
-import { loadFontsForRender } from '@/shared/typography/font-gate'
-import { convertTimelineToComposition } from '../deps/export-contract'
-import { resolveMediaUrls } from '../deps/media-library-contract'
 import { useProjectStore } from '../deps/projects-contract'
-import {
-  collectVisibleTextFontFamilies,
-  downscaleCanvas,
-  importCompositionRenderer,
-} from '../deps/renderer-contract'
-import { getActiveExportSequenceId, getExportableSequence } from '../deps/timeline-contract'
+import { downscaleCanvas, importCompositionRenderer } from '../deps/renderer-contract'
 import { enqueueRequest } from './edit-ops-bridge'
+import { prepareScene, readScene } from './frame-render-scene'
 import { getTimelineRevision } from './timeline-revision'
 
 const log = createLogger('embedded-frames')
 
-/** The most frames one request may ask for: a warm renderer draws 12 at 1080p in well under a second. */
+/**
+ * The most frames one request may ask for. Measured at 1080p: a renderer's
+ * first frame takes 96-318 ms and a warm one draws 12 in about 362 ms. Each
+ * request makes its own renderer, which opens every file before the first
+ * frame, so a large timeline takes longer.
+ */
 const FRAMES_MAX = 12
 const FRAME_WIDTHS: readonly number[] = [320, 480, 640]
 const DEFAULT_WIDTH = 640
 const DEFAULT_QUALITY = 0.8
 /** A render not done by then is given up, so the request queue moves on. */
 const RENDER_TIMEOUT_MS = 35_000
+/** How many times frames are prepared again when the timeline changes meanwhile. */
+const ATTEMPTS = 3
 
 interface FrameRequest {
   seconds: number[]
@@ -109,26 +111,13 @@ function readRequest(payload: Record<string, unknown>): FrameRequest | string {
   return { seconds, width, quality }
 }
 
-// The clip types that draw a file; a missing one is drawn without it.
-const PICTURE_TYPES = new Set(['video', 'image', 'lottie'])
-
-/** The media ids whose files did not resolve: those clips are drawn without them. */
-function missingMedia(tracks: readonly TimelineTrack[]): string[] {
-  const missing = new Set<string>()
-  for (const track of tracks) {
-    for (const item of track.items) {
-      const { src } = item as { src?: string }
-      if (item.mediaId && PICTURE_TYPES.has(item.type) && !src) missing.add(item.mediaId)
-    }
-  }
-  return [...missing]
-}
-
 interface RenderRun {
   /** Set when the deadline passed: stop, and free the renderer. */
   cancelled: boolean
   /** Frees the renderer, once it exists; safe to call twice. */
   dispose: (() => void) | null
+  /** The revision of the timeline being drawn. */
+  revision: number
 }
 
 const GIVEN_UP = 'Given up at the deadline'
@@ -143,13 +132,18 @@ interface FrameSize {
   quality: number
 }
 
-/** Each distinct frame drawn once, in timeline order, as JPEG bytes. */
+/**
+ * Each distinct frame drawn once, in timeline order, as JPEG bytes; or null
+ * when `stillCurrent` says, once the renderer has read the timeline, that it
+ * changed since the composition was read.
+ */
 async function drawFrames(
   composition: CompositionInputProps,
   frames: readonly number[],
   size: FrameSize,
   run: RenderRun,
-): Promise<Map<number, ArrayBuffer>> {
+  stillCurrent: () => boolean,
+): Promise<Map<number, ArrayBuffer> | null> {
   const { createCompositionRenderer } = await importCompositionRenderer()
   const canvas = new OffscreenCanvas(size.canvasWidth, size.canvasHeight)
   const ctx = canvas.getContext('2d')
@@ -171,7 +165,9 @@ async function drawFrames(
   const encoded = new Map<number, ArrayBuffer>()
   try {
     if (run.cancelled) throw new Error(GIVEN_UP)
+    // The renderer reads nested compositions from the editor up to here.
     await renderer.preload()
+    if (!stillCurrent()) return null
     for (const frame of [...new Set(frames)].sort((a, b) => a - b)) {
       if (run.cancelled) throw new Error(GIVEN_UP)
       await renderer.renderFrame(frame)
@@ -186,91 +182,66 @@ async function drawFrames(
   return encoded
 }
 
+const CHANGED_WHILE_DRAWN =
+  'The timeline kept changing while these frames were prepared: they may show edits newer than their revision'
+
 /** The frames, read from the timeline as it is when the request's turn comes. */
 async function renderFrames(request: FrameRequest, run: RenderRun): Promise<FramesAnswer> {
   if (!useProjectStore.getState().currentProject) {
     return failure('render_failed', 'No project is open')
   }
-  // Read together, before any await: the frames show this revision.
-  const sequence = getExportableSequence(getActiveExportSequenceId())
-  const revision = getTimelineRevision()
-  const { fps } = sequence
-  const frames = request.seconds.map((s) => Math.floor(s * fps + 1e-6))
-  if (frames.some((frame) => frame >= sequence.durationFrames)) {
-    return {
-      ...failure('out_of_range', 'A time is past the end of the timeline', revision),
-      durationSeconds: sequence.durationFrames / fps,
-    }
-  }
-  // The whole timeline (no in/out range), at the open tab's canvas size.
-  const composition = convertTimelineToComposition(
-    structuredClone(sequence.tracks),
-    structuredClone(sequence.items),
-    structuredClone(sequence.transitions),
-    fps,
-    sequence.width,
-    sequence.height,
-    null,
-    null,
-    structuredClone(sequence.keyframes),
-    sequence.backgroundColor,
-    sequence.busAudioEq,
-    sequence.masterBusDb,
-  )
-
   try {
-    const warnings: string[] = []
-    composition.tracks = await resolveMediaUrls(composition.tracks, {
-      useProxy: false,
-      reportBroken: false,
-    })
-    const missing = missingMedia(composition.tracks)
-    if (missing.length > 0) {
-      warnings.push(`Media not found, drawn without it: ${missing.join(', ')}`)
-    }
-    const unapplied = await loadFontsForRender(collectVisibleTextFontFamilies(composition.tracks))
-    if (unapplied.length > 0) {
-      warnings.push(`Fonts not applied, drawn with a fallback: ${unapplied.join(', ')}`)
-    }
+    for (let attempt = 1; ; attempt += 1) {
+      const scene = readScene()
+      run.revision = scene.revision
+      const frames = request.seconds.map((s) => Math.floor(s * scene.fps + 1e-6))
+      if (frames.some((frame) => frame >= scene.durationFrames)) {
+        return {
+          ...failure('out_of_range', 'A time is past the end of the timeline', scene.revision),
+          durationSeconds: scene.durationFrames / scene.fps,
+        }
+      }
+      const warnings = await prepareScene(scene)
 
-    const width = request.width
-    const height = Math.round((width * sequence.height) / sequence.width)
-    const encoded = await drawFrames(
-      composition,
-      frames,
-      {
-        canvasWidth: sequence.width,
-        canvasHeight: sequence.height,
+      const width = request.width
+      const height = Math.round((width * scene.height) / scene.width)
+      const size = {
+        canvasWidth: scene.width,
+        canvasHeight: scene.height,
         width,
         height,
         quality: request.quality,
-      },
-      run,
-    )
+      }
+      let changed = false
+      const encoded = await drawFrames(scene.composition, frames, size, run, () => {
+        changed = getTimelineRevision() !== scene.revision
+        return !changed || attempt === ATTEMPTS
+      })
+      if (!encoded) continue
+      if (changed) warnings.push(CHANGED_WHILE_DRAWN)
 
-    // In the order asked; a time asked twice gets its own copy, as each buffer is transferred.
-    const handedOut = new Set<number>()
-    const rendered = request.seconds.map((seconds, index): RenderedFrame => {
-      const frame = frames[index]!
-      const buffer = encoded.get(frame)!
-      const first = !handedOut.has(frame)
-      handedOut.add(frame)
-      return { seconds, frame, width, height, buffer: first ? buffer : buffer.slice(0) }
-    })
-    return { ok: true, revision, frames: rendered, ...(warnings.length > 0 ? { warnings } : {}) }
+      // In the order asked; a time asked twice gets its own copy, as each buffer is transferred.
+      const handedOut = new Set<number>()
+      const rendered = request.seconds.map((seconds, index): RenderedFrame => {
+        const frame = frames[index]!
+        const buffer = encoded.get(frame)!
+        const first = !handedOut.has(frame)
+        handedOut.add(frame)
+        return { seconds, frame, width, height, buffer: first ? buffer : buffer.slice(0) }
+      })
+      const extra = warnings.length > 0 ? { warnings } : {}
+      return { ok: true, revision: scene.revision, frames: rendered, ...extra }
+    }
   } catch (error) {
     log.warn('Could not render frames for the parent:', error)
-    return failure(
-      'render_failed',
-      error instanceof Error ? error.message : String(error),
-      revision,
-    )
+    const message = error instanceof Error ? error.message : String(error)
+    return failure('render_failed', message, run.revision)
   }
 }
 
 /** `renderFrames`, given up (renderer freed) when it is not done within RENDER_TIMEOUT_MS. */
 async function renderWithinDeadline(request: FrameRequest): Promise<FramesAnswer> {
-  const run: RenderRun = { cancelled: false, dispose: null }
+  const run: RenderRun = { cancelled: false, dispose: null, revision: getTimelineRevision() }
   let timer: ReturnType<typeof setTimeout> | undefined
   const deadline = new Promise<null>((resolve) => {
     timer = setTimeout(() => resolve(null), RENDER_TIMEOUT_MS)
@@ -284,7 +255,7 @@ async function renderWithinDeadline(request: FrameRequest): Promise<FramesAnswer
     } catch (error) {
       log.warn('Could not free the frame renderer:', error)
     }
-    return failure('render_failed', `No frames within ${RENDER_TIMEOUT_MS / 1000} s`)
+    return failure('render_failed', `No frames within ${RENDER_TIMEOUT_MS / 1000} s`, run.revision)
   } finally {
     clearTimeout(timer)
   }

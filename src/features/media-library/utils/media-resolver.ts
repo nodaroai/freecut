@@ -1,7 +1,10 @@
 import { useMediaLibraryStore } from '@/features/media-library/stores/media-library-store'
 import { proxyService } from '@/features/media-library/services/proxy-service'
 import { getSharedProxyKey } from '@/features/media-library/utils/proxy-key'
-import { pendingMediaRequests as pendingRequests } from '@/features/media-library/utils/media-resolver-requests'
+import {
+  pendingMediaRequests as pendingRequests,
+  type PendingMediaResolution,
+} from '@/features/media-library/utils/media-resolver-requests'
 import { blobUrlManager } from '@/infrastructure/browser/blob-url-manager'
 import { registerKeyframeIndex } from '@/shared/utils/keyframe-index-registry'
 import type { TimelineTrack } from '@/types/timeline'
@@ -29,101 +32,113 @@ export async function resolveMediaUrl(
   mediaId: string,
   options?: ResolveMediaOptions,
 ): Promise<string> {
-  const reportBroken = options?.reportBroken ?? true
-
   // Check centralized manager first - URLs persist until explicit release
   const cached = blobUrlManager.get(mediaId)
   if (cached) {
     return cached
   }
 
-  // Check if there's already a pending request for this media
-  if (pendingRequests.has(mediaId)) {
-    return pendingRequests.get(mediaId)!
+  // One resolution per file at a time, whoever asks: join a pending one.
+  let pending = pendingRequests.get(mediaId)
+  if (!pending) {
+    pending = resolveFromStorage(mediaId)
+    pendingRequests.set(mediaId, pending)
   }
+  const { url, reportBroken } = await pending
+  // Whether a file that cannot be read is marked broken is each caller's own.
+  if (options?.reportBroken ?? true) reportBroken()
+  return url
+}
 
-  const markBroken = (id: string, info: BrokenMediaInfo) => {
-    if (reportBroken) useMediaLibraryStore.getState().markMediaBroken(id, info)
+const NOTHING_TO_REPORT = () => {}
+
+/** Marks the file broken the first time it is called. */
+function reportOnce(mediaId: string, info: BrokenMediaInfo): () => void {
+  let reported = false
+  return () => {
+    if (reported) return
+    reported = true
+    useMediaLibraryStore.getState().markMediaBroken(mediaId, info)
   }
+}
 
-  // Create the request promise
-  const requestPromise = (async () => {
-    const { mediaLibraryService, FileAccessError } =
-      await import('@/features/media-library/services/media-library-service')
+/** Reads the file from storage: its blob URL, or '' and how to report it broken. */
+async function resolveFromStorage(mediaId: string): Promise<PendingMediaResolution> {
+  const { mediaLibraryService, FileAccessError } =
+    await import('@/features/media-library/services/media-library-service')
 
-    try {
-      // Get media metadata from library
-      const media = await mediaLibraryService.getMedia(mediaId)
+  try {
+    // Get media metadata from library
+    const media = await mediaLibraryService.getMedia(mediaId)
 
-      if (!media) {
-        logger.warn(`Media not found: ${mediaId}`)
-        return '' // Fallback: empty string (Composition will skip)
-      }
+    if (!media) {
+      logger.warn(`Media not found: ${mediaId}`)
+      // Fallback: empty string (Composition will skip)
+      return { url: '', reportBroken: NOTHING_TO_REPORT }
+    }
 
-      // Get the source blob without an extra validation pass; getMediaFile
-      // surfaces permission/missing-file errors with the same relink UI.
-      const blob = await mediaLibraryService.getMediaFile(media)
+    // Get the source blob without an extra validation pass; getMediaFile
+    // surfaces permission/missing-file errors with the same relink UI.
+    const blob = await mediaLibraryService.getMediaFile(media)
 
-      if (!blob) {
-        // The media record exists but its bytes can't be resolved (no valid
-        // storage path — e.g. opened on an origin whose OPFS lacks it and the
-        // workspace folder has no copy). getMediaFile returns null WITHOUT a
-        // FileAccessError, so surface it into the broken-media system here so
-        // the clip shows a relink state and the missing-media dialog lights up.
-        logger.warn(`Media blob not found: ${mediaId}`)
-        markBroken(mediaId, {
+    if (!blob) {
+      // The media record exists but its bytes can't be resolved (no valid
+      // storage path — e.g. opened on an origin whose OPFS lacks it and the
+      // workspace folder has no copy). getMediaFile returns null WITHOUT a
+      // FileAccessError, so surface it into the broken-media system here so
+      // the clip shows a relink state and the missing-media dialog lights up.
+      logger.warn(`Media blob not found: ${mediaId}`)
+      return {
+        url: '',
+        reportBroken: reportOnce(mediaId, {
           mediaId,
           fileName: media.fileName ?? 'Unknown file',
           errorType: 'file_missing',
-        })
-        return ''
+        }),
       }
+    }
 
-      // Acquire blob URL through centralized manager (handles caching + ref counting)
-      const blobUrl = blobUrlManager.acquire(mediaId, blob, {
-        mediaId,
-        storageType: media.storageType,
-        fileHandle: media.storageType === 'handle' ? media.fileHandle : undefined,
-        opfsPath: media.storageType === 'opfs' ? media.opfsPath : undefined,
-        fileSize: media.fileSize,
-      })
+    // Acquire blob URL through centralized manager (handles caching + ref counting)
+    const blobUrl = blobUrlManager.acquire(mediaId, blob, {
+      mediaId,
+      storageType: media.storageType,
+      fileHandle: media.storageType === 'handle' ? media.fileHandle : undefined,
+      opfsPath: media.storageType === 'opfs' ? media.opfsPath : undefined,
+      fileSize: media.fileSize,
+    })
 
-      // Register keyframe index for adaptive seek backtracking
-      if (media.keyframeTimestamps && media.keyframeTimestamps.length > 0) {
-        registerKeyframeIndex(blobUrl, media.keyframeTimestamps)
-      }
+    // Register keyframe index for adaptive seek backtracking
+    if (media.keyframeTimestamps && media.keyframeTimestamps.length > 0) {
+      registerKeyframeIndex(blobUrl, media.keyframeTimestamps)
+    }
 
-      // Resolved successfully — clear any stale broken flag (e.g. the repair
-      // sweep just restored the workspace copy) so the clip stops showing the
-      // offline state without needing a reload.
-      useMediaLibraryStore.getState().markMediaHealthy(mediaId)
+    // Resolved successfully — clear any stale broken flag (e.g. the repair
+    // sweep just restored the workspace copy) so the clip stops showing the
+    // offline state without needing a reload.
+    useMediaLibraryStore.getState().markMediaHealthy(mediaId)
 
-      return blobUrl
-    } catch (error) {
-      logger.error(`Failed to resolve media ${mediaId}:`, error)
+    return { url: blobUrl, reportBroken: NOTHING_TO_REPORT }
+  } catch (error) {
+    logger.error(`Failed to resolve media ${mediaId}:`, error)
 
-      // Mark media as broken if it's a file access error
-      if (error instanceof FileAccessError) {
-        const media = await mediaLibraryService.getMedia(mediaId)
-        markBroken(mediaId, {
+    // Mark media as broken if it's a file access error
+    if (error instanceof FileAccessError) {
+      const media = await mediaLibraryService.getMedia(mediaId)
+      return {
+        url: '',
+        reportBroken: reportOnce(mediaId, {
           mediaId,
           fileName: media?.fileName ?? 'Unknown file',
           errorType: error.type === 'permission_denied' ? 'permission_denied' : 'file_missing',
-        })
+        }),
       }
-
-      return '' // Fallback: empty string
-    } finally {
-      // Clean up pending request (a quiet one was never stored)
-      if (reportBroken) pendingRequests.delete(mediaId)
     }
-  })()
 
-  // Store the pending request. A quiet one is not shared: a caller that joins
-  // it would not have its missing file reported.
-  if (reportBroken) pendingRequests.set(mediaId, requestPromise)
-
-  return requestPromise
+    return { url: '', reportBroken: NOTHING_TO_REPORT } // Fallback: empty string
+  } finally {
+    // Clean up pending request
+    pendingRequests.delete(mediaId)
+  }
 }
 
 /**

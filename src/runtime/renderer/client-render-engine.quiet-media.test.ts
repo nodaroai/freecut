@@ -14,6 +14,7 @@ import type { CompositionInputProps } from '@/types/export'
 import type { CompositionItem, ImageItem, TimelineTrack } from '@/types/timeline'
 import { createCompositionRenderer } from './client-render-engine'
 import { useCompositionsStore } from './deps/timeline-compositions-contract'
+import { usePlaybackStore } from '@/shared/state/playback'
 
 const IMAGE: ImageItem = {
   id: 'still',
@@ -107,6 +108,24 @@ describe('a renderer that does not report missing files', () => {
     renderer.dispose()
 
     expect(media.resolveMediaUrl).toHaveBeenCalledWith('gone-image', { reportBroken: false })
+  })
+
+  it('drawing frames leaves the playhead and playback alone', async () => {
+    usePlaybackStore.setState({ currentFrame: 42, isPlaying: false })
+    const changed = vi.fn()
+    const unsubscribe = usePlaybackStore.subscribe(changed)
+    const { canvas, ctx } = stubCanvas()
+    const renderer = await createCompositionRenderer(COMPOSITION, canvas, ctx, {
+      reportBrokenMedia: false,
+    })
+    await renderer.preload()
+    await renderer.renderFrame(0)
+    await renderer.renderFrame(20)
+    renderer.dispose()
+    unsubscribe()
+
+    expect(changed).not.toHaveBeenCalled()
+    expect(usePlaybackStore.getState()).toMatchObject({ currentFrame: 42, isPlaying: false })
   })
 
   it('reports them by default, as before', async () => {

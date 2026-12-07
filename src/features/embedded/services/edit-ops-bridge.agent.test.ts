@@ -56,6 +56,12 @@ import {
   setEditOpsLoader,
   type EditOp,
 } from './edit-ops-bridge'
+import { waitUntilEditable } from './edit-readiness'
+
+// The person holding a pointer down on the editor (a drag), and letting go.
+const pressPointer = () => document.dispatchEvent(new Event('pointerdown'))
+const releasePointer = () => document.dispatchEvent(new Event('pointerup'))
+const tick = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const ORIGIN = 'http://localhost:5173'
 const message = (type: string, payload: Record<string, unknown>) =>
@@ -133,6 +139,38 @@ describe('NODARO_APPLY_OPS with a batch id', () => {
         label: 'Add the logo',
         ops: [{ op: 'placeMedia', mediaId: 'm1' }],
         batchId: 'b_2',
+        expectRevision: 7,
+      }),
+    )
+
+    expect(apply).not.toHaveBeenCalled()
+    expect(lastReply().payload).toMatchObject({
+      ok: false,
+      reason: 'revision_changed',
+      revision: 8,
+    })
+  })
+
+  it('a change while the batch waits for a drag to end fails the guarded batch', async () => {
+    await waitUntilEditable() // starts watching the pointer
+    const apply = vi.fn()
+    engineOf(apply, async (op) => {
+      // The person starts a drag while the file is read, and it changes the
+      // timeline before they let go.
+      pressPointer()
+      setTimeout(() => {
+        revision.value += 1
+        releasePointer()
+      }, 150)
+      return op
+    })
+
+    await handleApplyOps(
+      message('NODARO_APPLY_OPS', {
+        requestId: 'r2b',
+        label: 'Add the logo',
+        ops: [{ op: 'placeMedia', mediaId: 'm1' }],
+        batchId: 'b_2b',
         expectRevision: 7,
       }),
     )
@@ -290,6 +328,21 @@ describe('NODARO_UNDO_EDIT with a batch id', () => {
       type: 'FREECUT_UNDO_RESULT',
       payload: { requestId: 'u1', undone: true, timeline: expect.any(Object), revision: 8 },
     })
+  })
+
+  it('undo by batchId waits until the person lets go of a drag', async () => {
+    await waitUntilEditable() // starts watching the pointer
+    history.undoStack.push(batchEntry('Trim', 'b_1', 'cutter'))
+    pressPointer()
+
+    const undoing = handleUndoEdit(message('NODARO_UNDO_EDIT', { requestId: 'u0', batchId: 'b_1' }))
+    await tick(250)
+    expect(history.undo).not.toHaveBeenCalled()
+
+    releasePointer()
+    await undoing
+    expect(history.undo).toHaveBeenCalledTimes(1)
+    expect(lastReply().payload).toMatchObject({ requestId: 'u0', undone: true })
   })
 
   it('undo by batchId refuses when another entry is on top and names it', async () => {

@@ -24,6 +24,8 @@ import { resolveMediaUrl, resolveMediaUrls } from './media-resolver'
 
 let markBroken: ReturnType<typeof vi.fn>
 beforeEach(() => {
+  service.getMedia.mockClear()
+  service.getMediaFile.mockClear()
   markBroken = vi.fn()
   useMediaLibraryStore.setState({ markMediaBroken: markBroken } as never)
 })
@@ -69,6 +71,27 @@ describe('resolveMediaUrl', () => {
       'gone-5',
       expect.objectContaining({ mediaId: 'gone-5' }),
     )
+  })
+
+  it('resolves that overlap read the file once, and mark it broken once', async () => {
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    service.getMedia.mockImplementationOnce(async (id: string) => {
+      await held
+      return { id, fileName: `${id}.mp4`, storageType: 'opfs' }
+    })
+    const first = resolveMediaUrl('gone-6', { reportBroken: false })
+    await vi.waitFor(() => expect(service.getMedia).toHaveBeenCalledWith('gone-6'))
+    const others = [
+      resolveMediaUrl('gone-6', { reportBroken: false }),
+      resolveMediaUrl('gone-6'),
+      resolveMediaUrl('gone-6'),
+    ]
+    release()
+
+    expect(await Promise.all([first, ...others])).toEqual(['', '', '', ''])
+    expect(service.getMediaFile).toHaveBeenCalledTimes(1)
+    expect(markBroken).toHaveBeenCalledTimes(1)
   })
 
   it('resolveMediaUrls passes reportBroken on to every item', async () => {
