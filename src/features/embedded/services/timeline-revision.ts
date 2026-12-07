@@ -20,9 +20,16 @@ import { useProjectStore } from '../deps/projects-contract'
  * timeline tabs, the frame rate, the audio bus, and the project canvas. The
  * playhead, scroll, zoom, snapping, selection and the media library never move
  * it. It is not the cloud-project revision (debounced, and restarted per
- * project): it only ever rises, from 0 when the editor loads.
+ * project): it only ever rises within a page load.
+ *
+ * Each page load starts from its own random whole number, so a revision read
+ * before a reload (a reloaded tab rejoins its agent's session) never matches
+ * one read after it, edited since or not. The stores are watched from the
+ * first read on, which is enough: any revision this page load answers was
+ * read after the watching began. A tab no agent talks to never reads it, so
+ * it watches nothing.
  */
-let revision = 0
+let revision = Math.floor(Math.random() * 2 ** 52)
 let watching = false
 
 interface Watchable<S> {

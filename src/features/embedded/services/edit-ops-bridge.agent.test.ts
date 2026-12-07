@@ -15,6 +15,7 @@ const executeBatch = vi.hoisted(() =>
   }),
 )
 const revision = vi.hoisted(() => ({ value: 7 }))
+const nav = vi.hoisted(() => ({ activeCompositionId: null as string | null }))
 vi.mock('./timeline-revision', () => ({ getTimelineRevision: () => revision.value }))
 vi.mock('../deps/timeline-contract', () => ({
   useItemsStore: {
@@ -31,7 +32,10 @@ vi.mock('../deps/timeline-contract', () => ({
   useCompositionsStore: { getState: () => ({ compositionById: {} }) },
   useSequencesStore: { getState: () => ({ topLevelSequenceIds: [] }) },
   useCompositionNavigationStore: {
-    getState: () => ({ breadcrumbs: [{ compositionId: null }], activeCompositionId: null }),
+    getState: () => ({
+      breadcrumbs: [{ compositionId: null }],
+      activeCompositionId: nav.activeCompositionId,
+    }),
   },
   getActiveTabId: () => null,
   formatTimelineCommandLabel: (command: { type: string }) => `Label of ${command.type}`,
@@ -87,6 +91,7 @@ beforeEach(() => {
   history.undo.mockClear()
   history.undoStack.length = 0
   revision.value = 7
+  nav.activeCompositionId = null
   post = vi.spyOn(window.parent, 'postMessage').mockImplementation(() => {})
 })
 afterEach(() => {
@@ -297,6 +302,40 @@ describe('NODARO_APPLY_OPS with a batch id', () => {
     })
   })
 
+  it('an empty batchId is no batch id: nothing is kept, and the answer is the one parents know', async () => {
+    engineOf(() => ({}))
+
+    await handleApplyOps(
+      message('NODARO_APPLY_OPS', {
+        requestId: 'r10',
+        label: 'Cut',
+        ops: [{ op: 'split' }],
+        batchId: '',
+      }),
+    )
+
+    expect(Object.keys(lastReply().payload)).toEqual([
+      'requestId',
+      'ok',
+      'results',
+      'recorded',
+      'timeline',
+    ])
+    expect(executeBatch.mock.calls[0]![0]).toEqual({
+      type: 'APPLY_EDIT_OPS',
+      payload: { count: 1, label: 'Cut' },
+    })
+
+    await handleApplyOps(
+      message('NODARO_APPLY_OPS', { requestId: 'r11', ops: [{ op: 1 }], batchId: '' }),
+    )
+    expect(lastReply().payload).toEqual({
+      requestId: 'r11',
+      ok: false,
+      error: { message: 'Every operation needs an op name', index: 0 },
+    })
+  })
+
   it('expectRevision is honoured without a batch id, in the answer parents know', async () => {
     const apply = vi.fn()
     engineOf(apply)
@@ -381,6 +420,15 @@ describe('NODARO_UNDO_EDIT with a batch id', () => {
     })
   })
 
+  it('an empty batchId undoes by label, as before', async () => {
+    history.undoStack.push(batchEntry('Captions'))
+
+    await handleUndoEdit(message('NODARO_UNDO_EDIT', { requestId: 'u6', batchId: '' }))
+
+    expect(history.undo).toHaveBeenCalledTimes(1)
+    expect(Object.keys(lastReply().payload)).toEqual(['requestId', 'undone', 'timeline'])
+  })
+
   it('label undo is unchanged', async () => {
     history.undoStack.push(batchEntry('Captions', 'b_1', 'cutter'))
 
@@ -411,6 +459,35 @@ describe('NODARO_GET_TIMELINE', () => {
     expect(Object.keys(lastReply().payload)).toEqual(['requestId', 'timeline'])
   })
 
+  it('withOperations: true says so when the operations cannot load', async () => {
+    setEditOpsLoader(async () => {
+      throw new Error('chunk failed')
+    })
+
+    await handleGetTimeline(
+      message('NODARO_GET_TIMELINE', { requestId: 't6', withOperations: true }),
+    )
+
+    expect(lastReply().payload).toMatchObject({
+      revision: 7,
+      operations: null,
+      operationsError: 'The edit operations could not load: chunk failed',
+    })
+  })
+
+  it('the extended answer names the timeline it read: null for Main, else its id', async () => {
+    await handleGetTimeline(
+      message('NODARO_GET_TIMELINE', { requestId: 't7', withOperations: false }),
+    )
+    expect(lastReply().payload).toMatchObject({ sequenceId: null })
+
+    nav.activeCompositionId = 'compound-1'
+    await handleGetTimeline(
+      message('NODARO_GET_TIMELINE', { requestId: 't8', withOperations: false }),
+    )
+    expect(lastReply().payload).toMatchObject({ sequenceId: 'compound-1' })
+  })
+
   it('a request without withOperations answers exactly as before', async () => {
     await handleGetTimeline(message('NODARO_GET_TIMELINE', { requestId: 't1' }))
 
@@ -427,7 +504,13 @@ describe('NODARO_GET_TIMELINE', () => {
     )
 
     const { payload } = lastReply()
-    expect(Object.keys(payload)).toEqual(['requestId', 'timeline', 'revision', 'recentBatches'])
+    expect(Object.keys(payload)).toEqual([
+      'requestId',
+      'timeline',
+      'revision',
+      'sequenceId',
+      'recentBatches',
+    ])
     expect(payload.revision).toBe(7)
     expect(payload.recentBatches).toEqual([
       { label: 'Label of MOVE_ITEM' },

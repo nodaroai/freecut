@@ -274,7 +274,8 @@ export function handleApplyOps(event: MessageEvent): Promise<void> {
   const { requestId, label, history, ops } = payload
   if (typeof requestId !== 'string') return Promise.resolve()
   const reply = replyTo(event, requestId)
-  const extended = typeof payload.batchId === 'string'
+  // An empty batchId is no batch id, as it is kept nowhere.
+  const extended = nonEmpty(payload.batchId)
   const refuse = (message: string, index?: number, reason?: FailureReason) =>
     reply('FREECUT_OPS_RESULT', {
       ok: false,
@@ -362,7 +363,7 @@ export function handleUndoEdit(event: MessageEvent): Promise<void> {
   }
   if (typeof requestId !== 'string') return Promise.resolve()
   const run = async () => {
-    if (typeof batchId === 'string') {
+    if (nonEmpty(batchId)) {
       // A drag records its undo entry when it ends: undoing under it would
       // fold the batch back into the drag's entry.
       const outcome = await waitUntilEditable().then(
@@ -384,14 +385,22 @@ export function handleUndoEdit(event: MessageEvent): Promise<void> {
   return enqueueRequest(run)
 }
 
-/** The engine's operation catalogue, or none when this editor has no engine. */
-async function operationCatalog(): Promise<readonly OperationEntry[] | undefined> {
-  if (!editOpsAvailable()) return undefined
+type CatalogAnswer =
+  | { operations: readonly OperationEntry[] }
+  | { operations: null; operationsError: string }
+
+/** The engine's operation catalogue, or null and why there is none. */
+async function operationCatalog(): Promise<CatalogAnswer> {
   try {
-    return (await getEngine()).catalog
+    const { catalog } = await getEngine()
+    if (catalog) return { operations: catalog }
+    return { operations: null, operationsError: 'This editor does not describe its operations' }
   } catch (error) {
     log.warn('Could not load the edit operations for their catalogue:', error)
-    return undefined
+    return {
+      operations: null,
+      operationsError: `The edit operations could not load: ${messageOf(error)}`,
+    }
   }
 }
 
@@ -400,9 +409,12 @@ async function operationCatalog(): Promise<readonly OperationEntry[] | undefined
  * Queued behind any running edit request, so it reads what that request left.
  *
  * A request that sends `withOperations` (true or false) is also answered the
- * timeline's `revision` and `recentBatches`, the newest ten undo entries of
- * the open tab, newest first ({ label, batchId?, agent? }); with `true`, also
- * `operations`: one { op, fields, does } per edit operation the editor runs.
+ * timeline's `revision`; `sequenceId`, the timeline read (null for Main, else
+ * the open sequence's or the drilled-into composition's id, as FREECUT_FRAMES
+ * names the one it drew); and `recentBatches`, the newest ten undo entries of
+ * the open tab, newest first ({ label, batchId?, agent? }). With `true`, also
+ * `operations`: one { op, fields, does } per edit operation the editor runs,
+ * or `operations: null` and an `operationsError` when they cannot load.
  */
 export function handleGetTimeline(event: MessageEvent): Promise<void> {
   const { requestId, withOperations } = (event.data?.payload ?? {}) as {
@@ -411,15 +423,16 @@ export function handleGetTimeline(event: MessageEvent): Promise<void> {
   }
   if (typeof requestId !== 'string') return Promise.resolve()
   const run = async () => {
-    const operations = withOperations === true ? await operationCatalog() : undefined
+    const catalog = withOperations === true ? await operationCatalog() : {}
     // Read together, after the only await: the timeline and its revision match.
     replyTo(event, requestId)('FREECUT_TIMELINE', {
       timeline: readTimeline(),
       ...(typeof withOperations === 'boolean'
         ? {
             revision: getTimelineRevision(),
+            sequenceId: useCompositionNavigationStore.getState().activeCompositionId,
             recentBatches: recentBatches(),
-            ...(operations ? { operations } : {}),
+            ...catalog,
           }
         : {}),
     })
