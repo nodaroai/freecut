@@ -38,6 +38,7 @@ import { handlePlayback } from './playback-control'
 import { handlePresence } from './presence-message'
 import { handleStudio } from './studio-message'
 import { handleActivity } from '../components/studio/activity-log'
+import { handleRenderFrames } from './frame-render-bridge'
 import {
   importAnswerFor,
   importFile,
@@ -446,6 +447,14 @@ function handleResetProject() {
  *   fitItem, applyLook and removeEffects), with edit-ops.
  * - `captions-word-highlight`: addTranscriptCaptions lights up the spoken word
  *   (`highlight` and per-cue `words`), with edit-ops.
+ * - `agent-session`: what a parent's agent needs to edit beside the person,
+ *   with edit-ops: the timeline `revision` and the newest undo entries
+ *   (NODARO_GET_TIMELINE { withOperations }), with the operation catalogue when
+ *   `withOperations` is true; NODARO_APPLY_OPS { expectRevision, batchId,
+ *   agent } and NODARO_UNDO_EDIT { batchId } (edit-ops-bridge.ts); an answer to
+ *   NODARO_IMPORT_FILES { requestId } (import-answer.ts); and frames rendered
+ *   off-screen, NODARO_RENDER_FRAMES → FREECUT_FRAMES (frame-render-bridge.ts).
+ *   A parent that sends none of the new fields gets the answers it got before.
  * - `cloud-project`: the parent saves the project to the person's account and
  *   reopens it on any device.
  *   - FREECUT_PROJECT_CHANGED { revision, projectId } says the project changed
@@ -525,7 +534,12 @@ const EMBEDDED_CAPABILITIES = [
   'cloud-project',
 ] as const
 
-const EDIT_OPS_CAPABILITIES = ['edit-ops', 'edit-ops-2', 'captions-word-highlight'] as const
+const EDIT_OPS_CAPABILITIES = [
+  'edit-ops',
+  'edit-ops-2',
+  'captions-word-highlight',
+  'agent-session',
+] as const
 
 function readyCapabilities(): string[] {
   return [...EMBEDDED_CAPABILITIES, ...(editOpsAvailable() ? EDIT_OPS_CAPABILITIES : [])]
@@ -623,6 +637,7 @@ const EMBEDDED_MESSAGE_HANDLERS: Record<string, (event: MessageEvent) => void | 
   NODARO_ADD_TO_TIMELINE: handleAddToTimeline,
   NODARO_APPLY_OPS: handleApplyOps,
   NODARO_GET_TIMELINE: handleGetTimeline,
+  NODARO_RENDER_FRAMES: handleRenderFrames,
   NODARO_GET_PROJECT: handleGetProject,
   NODARO_OPEN_PROJECT: handleOpenProject,
   // Not queued behind the open it cancels: the open holds the request queue.

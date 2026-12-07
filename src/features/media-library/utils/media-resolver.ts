@@ -5,9 +5,19 @@ import { pendingMediaRequests as pendingRequests } from '@/features/media-librar
 import { blobUrlManager } from '@/infrastructure/browser/blob-url-manager'
 import { registerKeyframeIndex } from '@/shared/utils/keyframe-index-registry'
 import type { TimelineTrack } from '@/types/timeline'
+import type { BrokenMediaInfo } from '@/features/media-library/types'
 import { createLogger } from '@/shared/logging/logger'
 
 const logger = createLogger('MediaResolver')
+
+export interface ResolveMediaOptions {
+  /**
+   * Mark a file whose bytes cannot be read as broken, which shows the clip's
+   * relink state and opens the missing-media dialog (default: true). A render
+   * nobody is watching (frames for a parent page) passes false.
+   */
+  reportBroken?: boolean
+}
 
 /**
  * Resolves a mediaId to a blob URL for use in Composition Player
@@ -15,7 +25,12 @@ const logger = createLogger('MediaResolver')
  * @param mediaId - The ID of the media in the media library
  * @returns Blob URL for the media, or empty string if not found
  */
-export async function resolveMediaUrl(mediaId: string): Promise<string> {
+export async function resolveMediaUrl(
+  mediaId: string,
+  options?: ResolveMediaOptions,
+): Promise<string> {
+  const reportBroken = options?.reportBroken ?? true
+
   // Check centralized manager first - URLs persist until explicit release
   const cached = blobUrlManager.get(mediaId)
   if (cached) {
@@ -25,6 +40,10 @@ export async function resolveMediaUrl(mediaId: string): Promise<string> {
   // Check if there's already a pending request for this media
   if (pendingRequests.has(mediaId)) {
     return pendingRequests.get(mediaId)!
+  }
+
+  const markBroken = (id: string, info: BrokenMediaInfo) => {
+    if (reportBroken) useMediaLibraryStore.getState().markMediaBroken(id, info)
   }
 
   // Create the request promise
@@ -52,7 +71,7 @@ export async function resolveMediaUrl(mediaId: string): Promise<string> {
         // FileAccessError, so surface it into the broken-media system here so
         // the clip shows a relink state and the missing-media dialog lights up.
         logger.warn(`Media blob not found: ${mediaId}`)
-        useMediaLibraryStore.getState().markMediaBroken(mediaId, {
+        markBroken(mediaId, {
           mediaId,
           fileName: media.fileName ?? 'Unknown file',
           errorType: 'file_missing',
@@ -86,7 +105,7 @@ export async function resolveMediaUrl(mediaId: string): Promise<string> {
       // Mark media as broken if it's a file access error
       if (error instanceof FileAccessError) {
         const media = await mediaLibraryService.getMedia(mediaId)
-        useMediaLibraryStore.getState().markMediaBroken(mediaId, {
+        markBroken(mediaId, {
           mediaId,
           fileName: media?.fileName ?? 'Unknown file',
           errorType: error.type === 'permission_denied' ? 'permission_denied' : 'file_missing',
@@ -95,13 +114,14 @@ export async function resolveMediaUrl(mediaId: string): Promise<string> {
 
       return '' // Fallback: empty string
     } finally {
-      // Clean up pending request
-      pendingRequests.delete(mediaId)
+      // Clean up pending request (a quiet one was never stored)
+      if (reportBroken) pendingRequests.delete(mediaId)
     }
   })()
 
-  // Store the pending request
-  pendingRequests.set(mediaId, requestPromise)
+  // Store the pending request. A quiet one is not shared: a caller that joins
+  // it would not have its missing file reported.
+  if (reportBroken) pendingRequests.set(mediaId, requestPromise)
 
   return requestPromise
 }
@@ -130,11 +150,12 @@ export function resolveProxyUrl(mediaId: string): string | null {
  *
  * @param tracks - Timeline tracks with media items
  * @param options.useProxy - If true, prefer proxy URLs for video items (default: true)
+ * @param options.reportBroken - See {@link ResolveMediaOptions} (default: true)
  * @returns Tracks with resolved blob URLs in item.src
  */
 export async function resolveMediaUrls(
   tracks: TimelineTrack[],
-  options?: { useProxy?: boolean; signal?: AbortSignal },
+  options?: { useProxy?: boolean; signal?: AbortSignal } & ResolveMediaOptions,
 ): Promise<TimelineTrack[]> {
   const useProxy = options?.useProxy ?? true
   const signal = options?.signal
@@ -155,7 +176,9 @@ export async function resolveMediaUrls(
           item.type === 'image' ||
           item.type === 'lottie')
       ) {
-        const promise = resolveMediaUrl(item.mediaId).then((blobUrl) => {
+        const promise = resolveMediaUrl(item.mediaId, {
+          reportBroken: options?.reportBroken,
+        }).then((blobUrl) => {
           // For video items in preview mode, prefer proxy URL if available
           if (useProxy && item.type === 'video') {
             const proxyUrl = resolveProxyUrl(item.mediaId!)

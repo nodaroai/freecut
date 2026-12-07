@@ -47,5 +47,18 @@ describe('FREECUT_READY capabilities', () => {
     expect(capabilities).not.toContain('edit-ops')
     expect(capabilities).not.toContain('edit-ops-2')
     expect(capabilities).not.toContain('captions-word-highlight')
+    expect(capabilities).not.toContain('agent-session')
+  })
+
+  it('FREECUT_READY lists agent-session with an operations engine', () => {
+    post = vi.spyOn(window.parent, 'postMessage').mockImplementation(() => {})
+    const engine: EditOpEngine = { prepare: async (op) => op, apply: () => null }
+    initEmbeddedMessageHandler({
+      openEditor: vi.fn(),
+      saveLocation: () => () => {},
+      loadEditOps: async () => engine,
+    })
+
+    expect(announced(post)).toContain('agent-session')
   })
 })
