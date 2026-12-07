@@ -1438,8 +1438,8 @@ export async function createCompositionRenderer(
    * the adapter before the factory returns: the first held scrub may call
    * renderFrame immediately, and only a resolved (already imported) adapter lets
    * that frame enter blocking MediaBunny with cancellation wired. Callers gate
-   * this on preview/comparison; the inner preview gate keeps comparison frames on
-   * the shared decode-session lookups only.
+   * this on preview, or comparison that uses decoded frames; the inner preview
+   * gate keeps comparison frames on the shared decode-session lookups only.
    */
   const wirePreviewDecodeAdapter = async (): Promise<void> => {
     try {
