@@ -8,6 +8,7 @@ import {
 import { blobUrlManager } from '@/infrastructure/browser/blob-url-manager'
 import { registerKeyframeIndex } from '@/shared/utils/keyframe-index-registry'
 import type { TimelineTrack } from '@/types/timeline'
+import type { MediaMetadata } from '@/types/storage'
 import type { BrokenMediaInfo } from '@/features/media-library/types'
 import { createLogger } from '@/shared/logging/logger'
 
@@ -62,6 +63,23 @@ function reportOnce(mediaId: string, info: BrokenMediaInfo): () => void {
   }
 }
 
+/** The file's blob URL, acquired through the centralized manager (caching + ref counting). */
+function acquireBlobUrl(mediaId: string, media: MediaMetadata, blob: Blob): string {
+  const blobUrl = blobUrlManager.acquire(mediaId, blob, {
+    mediaId,
+    storageType: media.storageType,
+    fileHandle: media.storageType === 'handle' ? media.fileHandle : undefined,
+    opfsPath: media.storageType === 'opfs' ? media.opfsPath : undefined,
+    fileSize: media.fileSize,
+  })
+
+  // Register keyframe index for adaptive seek backtracking
+  if (media.keyframeTimestamps && media.keyframeTimestamps.length > 0) {
+    registerKeyframeIndex(blobUrl, media.keyframeTimestamps)
+  }
+  return blobUrl
+}
+
 /** Reads the file from storage: its blob URL, or '' and how to report it broken. */
 async function resolveFromStorage(mediaId: string): Promise<PendingMediaResolution> {
   const { mediaLibraryService, FileAccessError } =
@@ -98,19 +116,7 @@ async function resolveFromStorage(mediaId: string): Promise<PendingMediaResoluti
       }
     }
 
-    // Acquire blob URL through centralized manager (handles caching + ref counting)
-    const blobUrl = blobUrlManager.acquire(mediaId, blob, {
-      mediaId,
-      storageType: media.storageType,
-      fileHandle: media.storageType === 'handle' ? media.fileHandle : undefined,
-      opfsPath: media.storageType === 'opfs' ? media.opfsPath : undefined,
-      fileSize: media.fileSize,
-    })
-
-    // Register keyframe index for adaptive seek backtracking
-    if (media.keyframeTimestamps && media.keyframeTimestamps.length > 0) {
-      registerKeyframeIndex(blobUrl, media.keyframeTimestamps)
-    }
+    const blobUrl = acquireBlobUrl(mediaId, media, blob)
 
     // Resolved successfully — clear any stale broken flag (e.g. the repair
     // sweep just restored the workspace copy) so the clip stops showing the
