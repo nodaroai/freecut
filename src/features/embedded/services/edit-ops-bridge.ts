@@ -143,7 +143,8 @@ const messageOf = (error: unknown) =>
 /**
  * What a parent that runs agents adds to an edit request: the batch's id and
  * the agent that made it, kept in its undo entry, the revision the batch was
- * built on, and the time from which it must not land (commit-deadline.ts).
+ * built on, and the time at or after which its commit must not start
+ * (commit-deadline.ts).
  * Only a request with a `batchId` gets the fuller answer.
  */
 interface BatchFields {
@@ -318,10 +319,10 @@ function readBatchFields(payload: Record<string, unknown>): BatchFields | string
  *   applied nothing: `revision`, `timeline`, and `reason` 'revision_changed',
  *   or 'op_failed' with the `failedIndex` of the operation that failed.
  * - `commitBy` (epoch ms, Date.now() clock; a finite number above 0, else
- *   refused): the batch never lands from that time on. It is checked on
- *   receipt, when the request leaves the queue, while it waits for a drag to
- *   end (that wait gives up at `commitBy` when it comes before its own 15 s),
- *   and last just before the batch lands, with no await between. When the
+ *   refused): no batch starts at or after it. It is checked on receipt, when
+ *   the request leaves the queue, while it waits for a drag to end (that wait
+ *   gives up at `commitBy` when it comes before its own 15 s), and last just
+ *   before the batch starts, with no await between. When the
  *   deadline has come, nothing is applied and the answer carries `reason`
  *   'too_late' (with or without a `batchId`); the batch id stays free to send
  *   again. Without `commitBy` nothing of this runs.
@@ -422,8 +423,8 @@ const TOO_LATE_UNDO = { undone: false as const, reason: 'too_late' as const }
  * answers `undone: false` with an `error`. A `batchId` that is not a string
  * of at least one character undoes nothing: `undone: false` with an `error`.
  *
- * Either may send `commitBy` (epoch ms, as NODARO_APPLY_OPS does): from that
- * time on nothing is undone, and the answer is `undone: false` with `reason`
+ * Either may send `commitBy` (epoch ms, as NODARO_APPLY_OPS does): no undo
+ * starts at or after it, and the answer is then `undone: false` with `reason`
  * 'too_late'. It is checked on receipt, when the request leaves the queue,
  * while an undo by batch id waits for a drag to end (giving up at `commitBy`),
  * and just before the undo, with no await between. A `commitBy` that is not a

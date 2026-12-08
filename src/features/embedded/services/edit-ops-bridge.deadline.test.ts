@@ -138,15 +138,35 @@ describe('NODARO_APPLY_OPS with commitBy', () => {
     pressPointer()
     const held = applyOps('held', { batchId: 'b_held' })
 
-    await applyOps('late', { batchId: 'b_late', commitBy: Date.now() - 1 })
-    expect(answerTo('late')!.payload).toMatchObject({ ok: false, reason: 'too_late' })
-    expect(answerTo('held')).toBeUndefined()
-
+    const late = applyOps('late', { batchId: 'b_late', commitBy: Date.now() - 1 })
+    // Read before the held request can move: an answer here came at once.
+    const atOnce = answerTo('late')?.payload
+    const heldAnswer = answerTo('held')
     releasePointer()
     await vi.advanceTimersByTimeAsync(100)
-    await held
+    await Promise.all([held, late])
+
+    expect(atOnce).toMatchObject({ ok: false, reason: 'too_late' })
+    expect(heldAnswer).toBeUndefined()
     expect(answerTo('held')!.payload).toMatchObject({ ok: true })
     expect(undoStack().map((e) => e.command.payload?.batchId)).toEqual(['b_held'])
+  })
+
+  it('a deadline between two looks at the editor is still met to the millisecond', async () => {
+    pressPointer()
+
+    // The wait looks every 100 ms; this deadline falls between two looks.
+    const request = applyOps('r8', { batchId: 'b_8', commitBy: Date.now() + 1_050 })
+    await vi.advanceTimersByTimeAsync(1_049)
+    const before = answerTo('r8')
+    await vi.advanceTimersByTimeAsync(1)
+    const at = answerTo('r8')?.payload
+    await vi.advanceTimersByTimeAsync(100) // settles it either way
+    await request
+
+    expect(before).toBeUndefined()
+    expect(at).toMatchObject({ ok: false, reason: 'too_late' })
+    expect(apply).not.toHaveBeenCalled()
   })
 
   it('a deadline that passes during a drag answers too_late at the deadline, not after 15 s, and changes nothing', async () => {
@@ -383,6 +403,54 @@ describe('NODARO_UNDO_EDIT with commitBy', () => {
     await Promise.all([held, undo])
 
     expect(answerTo('u4')!.payload).toMatchObject({ undone: false, reason: 'too_late' })
+    expect(topBatchId()).toBe('b_2')
+  })
+
+  it('a deadline passed on receipt is answered without waiting behind a request held by a drag', async () => {
+    pressPointer()
+    const held = applyOps('held', { batchId: 'b_2' })
+
+    const undo = handleUndoEdit(
+      message('NODARO_UNDO_EDIT', { requestId: 'u11', batchId: 'b_1', commitBy: Date.now() - 1 }),
+    )
+    // Read before the held request can move: an answer here came at once.
+    const atOnce = answerTo('u11')?.payload
+    const heldAnswer = answerTo('held')
+    releasePointer()
+    await vi.advanceTimersByTimeAsync(100)
+    await Promise.all([held, undo])
+
+    expect(atOnce).toEqual({
+      requestId: 'u11',
+      undone: false,
+      reason: 'too_late',
+      timeline: expect.any(Object),
+      revision: expect.any(Number),
+    })
+    expect(heldAnswer).toBeUndefined()
+    expect(undoStack().map((e) => e.command.payload?.batchId)).toEqual(['b_1', 'b_2'])
+  })
+
+  it('an undo by label whose deadline passes while it waits behind another request undoes nothing', async () => {
+    pressPointer()
+    // Carries the same label the undo names.
+    const held = applyOps('held', { batchId: 'b_2' })
+    const undo = handleUndoEdit(
+      message('NODARO_UNDO_EDIT', { requestId: 'u10', label: 'Add', commitBy: Date.now() + 500 }),
+    )
+
+    await vi.advanceTimersByTimeAsync(600)
+    releasePointer()
+    await vi.advanceTimersByTimeAsync(100)
+    await Promise.all([held, undo])
+
+    expect(answerTo('held')!.payload).toMatchObject({ ok: true })
+    expect(answerTo('u10')!.payload).toEqual({
+      requestId: 'u10',
+      undone: false,
+      reason: 'too_late',
+      timeline: expect.any(Object),
+    })
     expect(topBatchId()).toBe('b_2')
   })
 
