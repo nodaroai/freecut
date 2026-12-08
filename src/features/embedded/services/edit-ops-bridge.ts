@@ -6,6 +6,13 @@ import {
 } from '../deps/timeline-contract'
 import { mediaIdForRef } from './imported-refs'
 import { waitUntilEditable } from './edit-readiness'
+import {
+  checkCommitBy,
+  deadlinePassed,
+  INVALID_COMMIT_BY,
+  readCommitBy,
+  TooLate,
+} from './commit-deadline'
 import { executeWithoutHistory, HistoryFreeRefusal } from './history-free-batch'
 import { readTimeline } from './timeline-report'
 import { PARENT_EDIT_COMMAND, recentBatches, undoBatch } from './batch-history'
@@ -135,13 +142,16 @@ const messageOf = (error: unknown) =>
 
 /**
  * What a parent that runs agents adds to an edit request: the batch's id and
- * the agent that made it, kept in its undo entry, and the revision the batch
- * was built on. Only a request with a `batchId` gets the fuller answer.
+ * the agent that made it, kept in its undo entry, the revision the batch was
+ * built on, and the time at or after which its commit must not start
+ * (commit-deadline.ts).
+ * Only a request with a `batchId` gets the fuller answer.
  */
 interface BatchFields {
   batchId?: string
   agent?: string
   expectRevision?: number
+  commitBy?: number
 }
 
 function checkRevision(expected: number | undefined): void {
@@ -168,7 +178,9 @@ async function applyRequest(
   withHistory: boolean,
   fields: BatchFields,
 ) {
-  const projectId = await waitUntilEditable()
+  // It may have waited behind other requests.
+  checkCommitBy(fields.commitBy)
+  const projectId = await waitUntilEditable(undefined, fields.commitBy)
   // A batch built on an older timeline fails before reading any media.
   checkRevision(fields.expectRevision)
   const tab = openTab()
@@ -184,7 +196,7 @@ async function applyRequest(
 
   // Preparing awaited storage: the editor may have moved on since. The checks
   // and the batch below run with no await between them, so they hold together.
-  if ((await waitUntilEditable()) !== projectId) {
+  if ((await waitUntilEditable(undefined, fields.commitBy)) !== projectId) {
     throw new Error('The project changed while the edit was being prepared')
   }
   // Undo history is kept per tab: an edit prepared for one tab never lands on another.
@@ -192,8 +204,10 @@ async function applyRequest(
     throw new Error('The open timeline tab changed while the edit was being prepared')
   }
   // Last, with no await before the batch: anything that changed while the
-  // operations were prepared refuses the batch.
+  // operations were prepared refuses the batch, and so does a deadline that
+  // came meanwhile (preparing past it with the editor free included).
   checkRevision(fields.expectRevision)
+  checkCommitBy(fields.commitBy)
 
   const command = batchCommand(ops.length, label, fields)
   const history = useTimelineCommandStore.getState()
@@ -217,7 +231,7 @@ async function applyRequest(
   }
 }
 
-type FailureReason = 'revision_changed' | 'op_failed'
+type FailureReason = 'revision_changed' | 'op_failed' | 'too_late'
 
 /**
  * The timeline answered to a request that sends the agent fields: a layer
@@ -243,12 +257,14 @@ function batchFailure(reason: FailureReason | undefined, index: number | undefin
   }
 }
 
+const REASONS: ReadonlyArray<[new (...args: never[]) => Error, FailureReason]> = [
+  [RevisionChanged, 'revision_changed'],
+  [OpFailure, 'op_failed'],
+  [TooLate, 'too_late'],
+]
+
 const reasonOf = (error: unknown): FailureReason | undefined =>
-  error instanceof RevisionChanged
-    ? 'revision_changed'
-    : error instanceof OpFailure
-      ? 'op_failed'
-      : undefined
+  REASONS.find(([kind]) => error instanceof kind)?.[1]
 
 const isRevision = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0
@@ -258,24 +274,36 @@ const nonEmpty = (value: unknown): value is string => typeof value === 'string' 
 const INVALID_BATCH_ID = 'batchId must be a string of at least one character'
 
 /**
- * The agent fields of a request; a `batchId` that is not a string of at least
- * one character, or an `expectRevision` that is not a revision, is refused.
+ * Why a request's agent fields are refused, or null when they are not: a
+ * `batchId` that is not a string of at least one character, an
+ * `expectRevision` that is not a revision, or a `commitBy` that is not a time.
  */
-function readBatchFields(payload: Record<string, unknown>): BatchFields | string {
-  const { batchId, agent, expectRevision } = payload
+function batchFieldsError(payload: Record<string, unknown>): string | null {
+  const { batchId, expectRevision } = payload
   if (batchId !== undefined && !nonEmpty(batchId)) return INVALID_BATCH_ID
   if (expectRevision !== undefined && !isRevision(expectRevision)) {
     return 'expectRevision must be a whole number of at least 0'
   }
+  if (readCommitBy(payload.commitBy) === null) return INVALID_COMMIT_BY
+  return null
+}
+
+/** The agent fields of a request, or why they are refused. */
+function readBatchFields(payload: Record<string, unknown>): BatchFields | string {
+  const error = batchFieldsError(payload)
+  if (error) return error
+  const { batchId, agent, expectRevision } = payload
+  const commitBy = readCommitBy(payload.commitBy)
   return {
     ...(nonEmpty(batchId) ? { batchId } : {}),
     ...(nonEmpty(agent) ? { agent } : {}),
-    ...(expectRevision !== undefined ? { expectRevision } : {}),
+    ...(isRevision(expectRevision) ? { expectRevision } : {}),
+    ...(typeof commitBy === 'number' ? { commitBy } : {}),
   }
 }
 
 /**
- * NODARO_APPLY_OPS { requestId, label?, history?, ops, expectRevision?, batchId?, agent? }
+ * NODARO_APPLY_OPS { requestId, label?, history?, ops, expectRevision?, batchId?, agent?, commitBy? }
  * → FREECUT_OPS_RESULT.
  * The operations apply in order as ONE undo entry. When one fails, the whole
  * request is rolled back and the reply names the failing operation's index.
@@ -290,6 +318,14 @@ function readBatchFields(payload: Record<string, unknown>): BatchFields | string
  *   is also answered the `revision` the timeline is at after it, and when it
  *   applied nothing: `revision`, `timeline`, and `reason` 'revision_changed',
  *   or 'op_failed' with the `failedIndex` of the operation that failed.
+ * - `commitBy` (epoch ms, Date.now() clock; a finite number above 0, else
+ *   refused): no batch starts at or after it. It is checked on receipt, when
+ *   the request leaves the queue, while it waits for a drag to end (that wait
+ *   gives up at `commitBy` when it comes before its own 15 s), and last just
+ *   before the batch starts, with no await between. When the
+ *   deadline has come, nothing is applied and the answer carries `reason`
+ *   'too_late' (with or without a `batchId`); the batch id stays free to send
+ *   again. Without `commitBy` nothing of this runs.
  */
 export function handleApplyOps(event: MessageEvent): Promise<void> {
   const payload = (event.data?.payload ?? {}) as Record<string, unknown>
@@ -298,11 +334,13 @@ export function handleApplyOps(event: MessageEvent): Promise<void> {
   const reply = replyTo(event, requestId)
   // A batchId that is not one is refused, in the answer parents know.
   const extended = nonEmpty(payload.batchId)
+  // Only a request that sent commitBy can be too late, so that reason is always named.
+  const named = (reason?: FailureReason) => (reason === 'too_late' ? { reason } : {})
   const refuse = (message: string, index?: number, reason?: FailureReason) =>
     reply('FREECUT_OPS_RESULT', {
       ok: false,
       error: { message, ...(index === undefined ? {} : { index }) },
-      ...(extended ? batchFailure(reason, index) : {}),
+      ...(extended ? batchFailure(reason, index) : named(reason)),
     })
 
   if (!editOpsAvailable()) {
@@ -325,6 +363,11 @@ export function handleApplyOps(event: MessageEvent): Promise<void> {
   const fields = readBatchFields(payload)
   if (typeof fields === 'string') {
     refuse(fields)
+    return Promise.resolve()
+  }
+  // A deadline that came before the request arrived is answered at once, not behind the queue.
+  if (deadlinePassed(fields.commitBy)) {
+    refuse(new TooLate().message, undefined, 'too_late')
     return Promise.resolve()
   }
 
@@ -364,6 +407,8 @@ function topEditRequestLabel(): string | null {
   return typeof label === 'string' ? label : ''
 }
 
+const TOO_LATE_UNDO = { undone: false as const, reason: 'too_late' as const }
+
 /**
  * NODARO_UNDO_EDIT { requestId, label? } → FREECUT_UNDO_RESULT { requestId, undone, timeline }.
  * Undoes the newest history entry only when it is an edit request a parent
@@ -377,37 +422,63 @@ function topEditRequestLabel(): string | null {
  * edit, it waits until the editor is free (no drag held), and otherwise
  * answers `undone: false` with an `error`. A `batchId` that is not a string
  * of at least one character undoes nothing: `undone: false` with an `error`.
+ *
+ * Either may send `commitBy` (epoch ms, as NODARO_APPLY_OPS does): no undo
+ * starts at or after it, and the answer is then `undone: false` with `reason`
+ * 'too_late'. It is checked on receipt, when the request leaves the queue,
+ * while an undo by batch id waits for a drag to end (giving up at `commitBy`),
+ * and just before the undo, with no await between. A `commitBy` that is not a
+ * finite number above 0 undoes nothing: `undone: false` with an `error`.
  */
 export function handleUndoEdit(event: MessageEvent): Promise<void> {
-  const { requestId, label, batchId } = (event.data?.payload ?? {}) as {
+  const { requestId, label, batchId, commitBy } = (event.data?.payload ?? {}) as {
     requestId?: unknown
     label?: unknown
     batchId?: unknown
+    commitBy?: unknown
   }
   if (typeof requestId !== 'string') return Promise.resolve()
+  const answer = (outcome: Record<string, unknown>) =>
+    replyTo(event, requestId)(
+      'FREECUT_UNDO_RESULT',
+      batchId !== undefined
+        ? { ...outcome, timeline: readAgentTimeline(), revision: getTimelineRevision() }
+        : { ...outcome, timeline: readTimeline() },
+    )
+  const deadline = readCommitBy(commitBy)
+  const malformed = batchId !== undefined && !nonEmpty(batchId)
+  // A deadline that came before the request arrived is answered at once, not behind the queue.
+  if (deadline !== null && !malformed && deadlinePassed(deadline)) {
+    answer(TOO_LATE_UNDO)
+    return Promise.resolve()
+  }
   const run = async () => {
-    if (batchId !== undefined) {
-      // A drag records its undo entry when it ends: undoing under it would
-      // fold the batch back into the drag's entry.
-      const outcome = !nonEmpty(batchId)
-        ? { undone: false as const, error: INVALID_BATCH_ID }
-        : await waitUntilEditable().then(
-            () => undoBatch(batchId),
-            (error: unknown) => ({ undone: false as const, error: messageOf(error) }),
-          )
-      replyTo(event, requestId)('FREECUT_UNDO_RESULT', {
-        ...outcome,
-        timeline: readAgentTimeline(),
-        revision: getTimelineRevision(),
-      })
-      return
-    }
+    if (malformed) return answer({ undone: false, error: INVALID_BATCH_ID })
+    if (deadline === null) return answer({ undone: false, error: INVALID_COMMIT_BY })
+    // It may have waited behind other requests.
+    if (deadlinePassed(deadline)) return answer(TOO_LATE_UNDO)
+    if (typeof batchId === 'string') return answer(await undoBatchWhenFree(batchId, deadline))
     const top = topEditRequestLabel()
     const undone = top !== null && (typeof label !== 'string' || label === top)
     if (undone) useTimelineCommandStore.getState().undo()
-    replyTo(event, requestId)('FREECUT_UNDO_RESULT', { undone, timeline: readTimeline() })
+    answer({ undone })
   }
   return enqueueRequest(run)
+}
+
+/**
+ * Undo the batch once the editor is free. A drag records its undo entry when
+ * it ends: undoing under it would fold the batch back into the drag's entry.
+ */
+function undoBatchWhenFree(batchId: string, commitBy: number | undefined) {
+  return waitUntilEditable(undefined, commitBy).then(
+    // The deadline is checked again here, with no await before the undo.
+    () => (deadlinePassed(commitBy) ? TOO_LATE_UNDO : undoBatch(batchId)),
+    (error: unknown) =>
+      error instanceof TooLate
+        ? TOO_LATE_UNDO
+        : { undone: false as const, error: messageOf(error) },
+  )
 }
 
 type CatalogAnswer =

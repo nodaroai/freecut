@@ -456,6 +456,11 @@ function handleResetProject() {
  *   NODARO_IMPORT_FILES { requestId } (import-answer.ts); and frames rendered
  *   off-screen, NODARO_RENDER_FRAMES → FREECUT_FRAMES (frame-render-bridge.ts).
  *   A parent that sends none of the new fields gets the answers it got before.
+ * - `agent-deadline`: with agent-session, NODARO_APPLY_OPS and NODARO_UNDO_EDIT
+ *   honour `commitBy` (epoch ms, Date.now() clock): the editor starts no commit
+ *   of the edit or undo at or after it, and the answer carries `reason: 'too_late'` with
+ *   nothing changed (edit-ops-bridge.ts, commit-deadline.ts). Without
+ *   `commitBy` they answer as before.
  * - `cloud-project`: the parent saves the project to the person's account and
  *   reopens it on any device.
  *   - FREECUT_PROJECT_CHANGED { revision, projectId } says the project changed
@@ -540,6 +545,7 @@ const EDIT_OPS_CAPABILITIES = [
   'edit-ops-2',
   'captions-word-highlight',
   'agent-session',
+  'agent-deadline',
 ] as const
 
 function readyCapabilities(): string[] {
