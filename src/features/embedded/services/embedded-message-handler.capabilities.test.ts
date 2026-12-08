@@ -61,4 +61,22 @@ describe('FREECUT_READY capabilities', () => {
 
     expect(announced(post)).toContain('agent-session')
   })
+
+  it('FREECUT_READY lists agent-deadline beside agent-session, and neither without an engine', () => {
+    post = vi.spyOn(window.parent, 'postMessage').mockImplementation(() => {})
+    const engine: EditOpEngine = { prepare: async (op) => op, apply: () => null }
+    initEmbeddedMessageHandler({
+      openEditor: vi.fn(),
+      saveLocation: () => () => {},
+      loadEditOps: async () => engine,
+    })
+    const withEngine = announced(post)
+    expect(withEngine).toContain('agent-deadline')
+    expect(withEngine.indexOf('agent-deadline')).toBe(withEngine.indexOf('agent-session') + 1)
+
+    post.mockRestore()
+    post = vi.spyOn(window.parent, 'postMessage').mockImplementation(() => {})
+    initEmbeddedMessageHandler({ openEditor: vi.fn(), saveLocation: () => () => {} })
+    expect(announced(post)).not.toContain('agent-deadline')
+  })
 })
