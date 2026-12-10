@@ -426,6 +426,14 @@ function handleResetProject() {
  * - `presence-targets`: a cursor may point at a named part of the editor
  *   (`target`) and carry a drawn `gesture` (click, drag, type, marquee, lasso,
  *   slide, progress).
+ * - `presence-notes-unlogged`: NODARO_PRESENCE { notesUnlogged: true } (the
+ *   boolean only) keeps the cursors' notes out of the studio's activity log.
+ *   Without it, the editor writes each new note into that log until the parent
+ *   has sent a NODARO_ACTIVITY line. With it, the notes are still drawn at the
+ *   cursors, the parent's NODARO_ACTIVITY lines are still logged, and no note
+ *   is logged from that message on, for the rest of the page, even from a
+ *   later message without it. A reload forgets it, so a parent sends it on
+ *   every NODARO_PRESENCE (presence-message.ts, activity-log.ts).
  * - `compare`: NODARO_PLAYBACK { action: 'compare', mode, split? } shows the
  *   original media beside the edit, with an Original | Split | Edited control.
  * - `studio-layout`: NODARO_STUDIO lays the editor out as one studio: a work
@@ -534,6 +542,7 @@ const EMBEDDED_CAPABILITIES = [
   'playback',
   'presence',
   'presence-targets',
+  'presence-notes-unlogged',
   'compare',
   'studio-layout',
   'studio-host-buttons',
