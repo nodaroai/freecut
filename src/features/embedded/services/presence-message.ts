@@ -87,17 +87,28 @@ function parseList<T extends { id: string }>(
 }
 
 /**
- * NODARO_PRESENCE { cursors, highlights }: what the parent's collaborators are
- * doing, drawn over the editor. Each message replaces the whole picture, so an
- * empty message clears it. A cursor may point at a named target (`target`)
- * and carry a `gesture` (see `PresenceGesture`). No reply.
+ * NODARO_PRESENCE { cursors, highlights, notesUnlogged? }: what the parent's
+ * collaborators are doing, drawn over the editor. Each message replaces the
+ * whole picture, so an empty message clears it. A cursor may point at a named
+ * target (`target`) and carry a `gesture` (see `PresenceGesture`). No reply.
+ *
+ * A cursor's `note` is drawn at the cursor and, until the parent writes the
+ * activity log itself (NODARO_ACTIVITY), also written into that log. With
+ * `notesUnlogged: true` (the boolean only), the editor never writes a cursor's
+ * note into the log, from this message on, for the rest of the page: the
+ * notes are still drawn. Without it, nothing changes.
  */
 export function handlePresence(event: MessageEvent): void {
-  const payload = (event.data?.payload ?? {}) as { cursors?: unknown; highlights?: unknown }
+  const payload = (event.data?.payload ?? {}) as {
+    cursors?: unknown
+    highlights?: unknown
+    notesUnlogged?: unknown
+  }
   usePresenceStore
     .getState()
     .setPresence(
       parseList(payload.cursors, parseCursor, MAX_CURSORS),
       parseList(payload.highlights, parseHighlight, MAX_HIGHLIGHTS),
+      payload.notesUnlogged === true,
     )
 }
