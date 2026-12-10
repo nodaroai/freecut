@@ -79,4 +79,24 @@ describe('FREECUT_READY capabilities', () => {
     initEmbeddedMessageHandler({ openEditor: vi.fn(), saveLocation: () => () => {} })
     expect(announced(post)).not.toContain('agent-deadline')
   })
+
+  it('FREECUT_READY lists presence-notes-unlogged right after presence-targets, with or without an engine', () => {
+    post = vi.spyOn(window.parent, 'postMessage').mockImplementation(() => {})
+    initEmbeddedMessageHandler({ openEditor: vi.fn(), saveLocation: () => () => {} })
+    const withoutEngine = announced(post)
+    expect(withoutEngine).toContain('presence-notes-unlogged')
+    expect(withoutEngine.indexOf('presence-notes-unlogged')).toBe(
+      withoutEngine.indexOf('presence-targets') + 1,
+    )
+
+    post.mockRestore()
+    post = vi.spyOn(window.parent, 'postMessage').mockImplementation(() => {})
+    const engine: EditOpEngine = { prepare: async (op) => op, apply: () => null }
+    initEmbeddedMessageHandler({
+      openEditor: vi.fn(),
+      saveLocation: () => () => {},
+      loadEditOps: async () => engine,
+    })
+    expect(announced(post)).toContain('presence-notes-unlogged')
+  })
 })

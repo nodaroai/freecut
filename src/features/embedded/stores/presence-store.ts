@@ -118,14 +118,27 @@ export interface PresenceHighlight {
 interface PresenceState {
   readonly cursors: readonly PresenceCursor[]
   readonly highlights: readonly PresenceHighlight[]
+  /**
+   * The parent said the cursors' notes are never written into the activity
+   * log (NODARO_PRESENCE `notesUnlogged: true`). Once said, it holds for the
+   * rest of the page: a later message without it does not turn logging back on.
+   */
+  readonly notesUnlogged: boolean
+  /**
+   * Replace the picture. `notesUnlogged` is set in the same update as the
+   * cursors it covers, so the log never sees those notes without it.
+   */
   setPresence: (
     cursors: readonly PresenceCursor[],
     highlights: readonly PresenceHighlight[],
+    notesUnlogged?: boolean,
   ) => void
 }
 
 export const usePresenceStore = create<PresenceState>((set) => ({
   cursors: [],
   highlights: [],
-  setPresence: (cursors, highlights) => set({ cursors, highlights }),
+  notesUnlogged: false,
+  setPresence: (cursors, highlights, notesUnlogged = false) =>
+    set((prev) => ({ cursors, highlights, notesUnlogged: prev.notesUnlogged || notesUnlogged })),
 }))

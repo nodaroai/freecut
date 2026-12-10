@@ -22,7 +22,11 @@ const COLOR = /^#[0-9a-f]{3,8}$/i
 
 interface ActivityState {
   readonly entries: readonly ActivityEntry[]
-  /** The parent writes the log itself (NODARO_ACTIVITY): the cursors' notes are then not logged. */
+  /**
+   * The parent writes the log itself (NODARO_ACTIVITY): the cursors' notes are
+   * then not logged. A parent that wants them kept out before its first line
+   * says so on NODARO_PRESENCE (`notesUnlogged`, kept on the presence store).
+   */
   readonly fed: boolean
 }
 
@@ -87,11 +91,15 @@ export function handleActivity(event: MessageEvent, now: () => number = Date.now
   if (lines.length > 0) append(lines, now(), true)
 }
 
-/** Log what the cursors say while the parent does not write the log itself; returns the stop. */
+/**
+ * Log what the cursors say while the parent does not write the log itself and
+ * has not said the notes stay out of it (NODARO_PRESENCE `notesUnlogged`);
+ * returns the stop.
+ */
 export function watchActivity(now: () => number = Date.now): () => void {
   const lastSaid = new Map<string, string>()
   return usePresenceStore.subscribe((state) => {
-    if (useActivityLog.getState().fed) return
+    if (state.notesUnlogged || useActivityLog.getState().fed) return
     const lines = newLines(state.cursors, lastSaid)
     if (lines.length === 0) return
     for (const line of lines) lastSaid.set(line.agent, line.text)
