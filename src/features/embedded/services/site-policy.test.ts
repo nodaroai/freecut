@@ -178,9 +178,12 @@ describe('the settings the server starts on', () => {
     }
   })
 
-  it('starts only on a known choice for framed connections', () => {
-    for (const value of ['', 'report', 'enforce'])
-      expect(check({ FREECUT_FRAMED_CONNECT: value })).toBe(0)
+  it('starts only on a known choice for framed connections, and enforces them only with media origins', () => {
+    for (const value of ['', 'report']) expect(check({ FREECUT_FRAMED_CONNECT: value })).toBe(0)
+    expect(
+      check({ FREECUT_FRAMED_CONNECT: 'enforce', FREECUT_MEDIA_ORIGINS: 'https://cdn.example' }),
+    ).toBe(0)
+    expect(check({ FREECUT_FRAMED_CONNECT: 'enforce' })).toBe(1)
     expect(check({ FREECUT_FRAMED_CONNECT: 'yes' })).toBe(1)
   })
 

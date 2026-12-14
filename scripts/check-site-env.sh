@@ -29,3 +29,9 @@ case "$framed" in
     exit 1
     ;;
 esac
+
+# Enforced connections without the media origins would fetch no parent media.
+if [ "$framed" = enforce ] && [ -z "$origins" ]; then
+  echo "FREECUT_FRAMED_CONNECT=enforce needs FREECUT_MEDIA_ORIGINS" >&2
+  exit 1
+fi
