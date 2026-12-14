@@ -93,6 +93,36 @@ export type CaptionTextItemTemplate = Pick<
   | 'transform'
 >
 
+/** The fields a caption style sets; nothing else of a style is ever taken. */
+const CAPTION_STYLE_FIELDS = {
+  fontSize: true,
+  fontFamily: true,
+  fontWeight: true,
+  fontStyle: true,
+  underline: true,
+  color: true,
+  backgroundColor: true,
+  backgroundRadius: true,
+  textPadding: true,
+  textAlign: true,
+  verticalAlign: true,
+  lineHeight: true,
+  letterSpacing: true,
+  textShadow: true,
+  stroke: true,
+  transform: true,
+} satisfies Record<keyof CaptionTextItemTemplate, true>
+
+/** A caption style's own fields, whatever else the style holds. */
+function captionStyle(
+  template: CaptionTextItemTemplate | undefined,
+): Partial<CaptionTextItemTemplate> {
+  if (!template || typeof template !== 'object') return {}
+  return Object.fromEntries(
+    Object.entries(template).filter(([key]) => Object.hasOwn(CAPTION_STYLE_FIELDS, key)),
+  ) as Partial<CaptionTextItemTemplate>
+}
+
 export const VIRTUAL_TRANSCRIPT_CAPTION_TRACK_ID = '__virtual-transcript-captions__'
 
 export function normalizeCaptionSegments(
@@ -627,7 +657,7 @@ export function buildCaptionTextItems({
     return [
       {
         ...defaultCaptionItem,
-        ...styleTemplate,
+        ...captionStyle(styleTemplate),
       },
     ]
   })
@@ -694,7 +724,7 @@ export function buildSubtitleTextItems({
     return [
       {
         ...defaultCaptionItem,
-        ...styleTemplate,
+        ...captionStyle(styleTemplate),
       },
     ]
   })
@@ -785,7 +815,7 @@ export function buildSubtitleTextItemsForClip({
     return [
       {
         ...defaultCaptionItem,
-        ...styleTemplate,
+        ...captionStyle(styleTemplate),
       },
     ]
   })
@@ -959,7 +989,7 @@ export function buildSubtitleSegmentForClip(
     source,
     cues: segmentRelativeCues,
     ...defaultStyle,
-    ...styleTemplate,
+    ...captionStyle(styleTemplate),
   }
 }
 
@@ -976,8 +1006,7 @@ export function appendVirtualTranscriptCaptionTrack(
     unfilteredBaseTracks.flatMap((track) =>
       (track.items ?? [])
         .filter(
-          (item) =>
-            (item.type === 'video' || item.type === 'audio') && item.isReversed === true,
+          (item) => (item.type === 'video' || item.type === 'audio') && item.isReversed === true,
         )
         .map((item) => item.id),
     ),

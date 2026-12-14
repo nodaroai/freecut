@@ -6,6 +6,7 @@
 import type { EditOp } from '@/features/embedded/services/edit-ops-bridge'
 import { mediaIdForRef } from '@/features/embedded/services/imported-refs'
 import { mediaLibraryService } from '@/features/media-library/services/media-library-service'
+import { useProjectStore } from '@/features/projects/stores/project-store'
 import { resolveMediaUrl } from '@/features/media-library/utils/media-resolver'
 import { getMediaType } from '@/features/media-library/utils/validation'
 import type { MediaMetadata } from '@/types/storage'
@@ -37,9 +38,15 @@ export function preparedData<T>(opName: string) {
   }
 }
 
-/** One media file's metadata, read from storage (never the media store, which refreshes late). */
+/**
+ * One media file of the open project, read from storage (never the media
+ * store, which refreshes late). A file of another project is not this
+ * project's Media.
+ */
 export async function readMediaMetadata(mediaId: string): Promise<MediaMetadata> {
-  const media = await mediaLibraryService.getMedia(mediaId)
+  const projectId = useProjectStore.getState().currentProject?.id
+  const projectMedia = projectId ? await mediaLibraryService.getMediaForProject(projectId) : []
+  const media = projectMedia.find((entry) => entry.id === mediaId)
   if (!media) throw new Error(`Media ${mediaId} is not in Media`)
   return media
 }

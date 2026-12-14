@@ -1,17 +1,8 @@
 /**
- * Where the editor fetches a parent's media from. A parent names its media by
- * address in two places: NODARO_LOAD_VIDEO's `videoUrl` (when it sends no
- * buffer) and NODARO_OPEN_PROJECT's `media[].url`. The editor fetches an
- * address only over https (or, in a development build, plain http on this
- * machine), and, once the parent has said which origins its deployment keeps
- * media on, only from those.
- *
- * The parent says so with `mediaOrigins` on NODARO_LOAD_VIDEO, the message
- * every parent sends first: a list of exact origins (`https://media.example`,
- * no path and no wildcard). The latest list a parent sent holds; an empty list
- * lets the editor fetch nothing. A parent that never sends one keeps the
- * https rule alone, as before the list existed, so a parent can start sending
- * it without the two having to change together.
+ * Where the editor fetches a parent's media from. A parent names the exact
+ * origins its deployment keeps media on with `mediaOrigins` on
+ * NODARO_LOAD_VIDEO, the message every parent sends first; the latest list
+ * holds, and the editor fetches a parent's media only from those origins.
  */
 import { createLogger } from '@/shared/logging/logger'
 
@@ -67,8 +58,14 @@ export function takeMediaOrigins(value: unknown): void {
   allowed = new Set(kept)
 }
 
+/**
+ * Whether the editor needs a parent to have named its media origins before it
+ * fetches any of the parent's media. The one switch for that step.
+ */
+const ORIGINS_REQUIRED = false
+
 /** Whether the editor fetches this address for a parent's media. */
-export function isFetchableMedia(address: string): boolean {
+export function isFetchableMedia(address: string, originsRequired = ORIGINS_REQUIRED): boolean {
   let url: URL
   try {
     url = new URL(address)
@@ -76,5 +73,6 @@ export function isFetchableMedia(address: string): boolean {
     return false
   }
   if (!fetchableScheme(url)) return false
-  return allowed === null || allowed.has(url.origin)
+  if (allowed === null) return !originsRequired
+  return allowed.has(url.origin)
 }

@@ -18,6 +18,17 @@ vi.mock('@/features/media-library/services/media-library-service', () => ({
           }
         : null,
     ),
+    getMediaForProject: vi.fn(async () => [
+      {
+        id: 'music-1',
+        fileName: 'bright-pulse.mp3',
+        mimeType: 'audio/mpeg',
+        duration: 120,
+        width: 0,
+        height: 0,
+        fps: 30,
+      },
+    ]),
     getThumbnailBlobUrl: vi.fn(async () => null),
   },
 }))

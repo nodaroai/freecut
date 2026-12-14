@@ -1,7 +1,6 @@
-// The real bridge, engine and stores, driven with operations that name a file
-// by where it lives instead of by its id in Media. Media come only from Media:
-// such a batch is refused whole, nothing reaches the store, the preview or the
-// saved project; a file in Media is still placed and changed as before.
+// The real bridge, engine and stores: media come only from Media and values
+// keep their shape. A batch that breaks the rule changes nothing in the store,
+// the preview or the saved project; a file in Media is placed and changed.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 const MEDIA = vi.hoisted(
@@ -47,7 +46,16 @@ const MEDIA = vi.hoisted(
 )
 vi.mock('@/features/media-library/services/media-library-service', () => ({
   mediaLibraryService: {
-    getMedia: vi.fn(async (id: string) => MEDIA[id] ?? null),
+    // A file this browser keeps for another project reads by its id, but is not this project's.
+    getMedia: vi.fn(async (id: string) =>
+      id === 'other-project-vid'
+        ? { ...MEDIA['lib-vid'], id }
+        : id === 'other-project-aud'
+          ? { ...MEDIA['lib-aud'], id }
+          : (MEDIA[id] ?? null),
+    ),
+    // The open project's Media: every file these tests name.
+    getMediaForProject: vi.fn(async () => Object.values(MEDIA)),
     getThumbnailBlobUrl: vi.fn(async () => null),
   },
 }))
@@ -104,7 +112,7 @@ const libraryItem = (id: string, type: 'image' | 'video', from: number) =>
   }) as TimelineItem
 
 /** The operations an outside app sent to put its own addresses in the timeline. */
-const HOSTILE: Op[] = [
+const OUT_OF_RULE: Op[] = [
   {
     op: 'addItem',
     item: {
@@ -253,8 +261,8 @@ afterEach(() => {
   setEditOpsLoader(null)
 })
 
-describe('a batch that names a file by where it lives', () => {
-  it.each(HOSTILE.map((op, index) => [index, op] as const))(
+describe('a batch that breaks the rule', () => {
+  it.each(OUT_OF_RULE.map((op, index) => [index, op] as const))(
     'is refused at the bridge, nothing changed (operation %i)',
     async (_index, op) => {
       const before = snapshot()
@@ -271,16 +279,16 @@ describe('a batch that names a file by where it lives', () => {
     },
   )
 
-  it('is refused whole when every hostile operation comes at once', async () => {
+  it('is refused whole when every such operation comes at once', async () => {
     const before = snapshot()
-    const reply = await send(HOSTILE)
+    const reply = await send(OUT_OF_RULE)
     expect(reply.ok).toBe(false)
     expect((reply.error as { index: number }).index).toBe(0)
     expect(snapshot()).toBe(before)
     expect(JSON.stringify(buildTimelineFromStores())).not.toContain('example.invalid')
   })
 
-  it.each(HOSTILE.map((op, index) => [index, op] as const))(
+  it.each(OUT_OF_RULE.map((op, index) => [index, op] as const))(
     'is refused by the operations engine itself (operation %i)',
     async (_index, op) => {
       const before = snapshot()
@@ -318,9 +326,9 @@ describe('a media item names its file in Media', () => {
         totalFrames: 30,
       },
     ]) {
-      await expect(engine({ op: 'addItem', item })).rejects.toThrow(/Media/)
+      await expect(engine({ op: 'addItem', item })).rejects.toThrow(/Media|an id/)
       // Applied without being prepared, it is held to the media store, which lacks it too.
-      expect(() => embeddedEditOpEngine.apply({ op: 'addItem', item })).toThrow(/Media/)
+      expect(() => embeddedEditOpEngine.apply({ op: 'addItem', item })).toThrow(/Media|an id/)
     }
     expect(snapshot()).toBe(before)
   })
@@ -390,13 +398,13 @@ describe('a media item names its file in Media', () => {
   it('changes a media item to another file in Media, and never to none or one outside it', async () => {
     await expect(
       engine({ op: 'updateItem', id: 'lib-img', updates: { mediaId: '' } }),
-    ).rejects.toThrow(/Media/)
+    ).rejects.toThrow(/Media|an id/)
     await expect(
       engine({ op: 'updateItem', id: 'lib-img', updates: { mediaId: 'not-in-media' } }),
-    ).rejects.toThrow(/Media/)
+    ).rejects.toThrow(/Media|an id/)
     await expect(
       engine({ op: 'updateItem', id: 'lib-img', updates: { mediaId: undefined } }),
-    ).rejects.toThrow(/Media/)
+    ).rejects.toThrow(/Media|an id/)
     expect(useItemsStore.getState().itemById['lib-img']?.mediaId).toBe('lib-img')
 
     await engine({ op: 'updateItem', id: 'lib-vid', updates: { mediaId: 'lib-vid2', volume: -6 } })
@@ -421,6 +429,41 @@ describe('a media item names its file in Media', () => {
       engine({ op: 'updateItem', id: 'title', updates: { type: 'image' } }),
     ).rejects.toThrow(/Media/)
     expect(useItemsStore.getState().itemById.title?.type).toBe('text')
+  })
+})
+
+describe('the open project’s Media', () => {
+  it('is the only Media an operation reads a file from', async () => {
+    const before = snapshot()
+    const item = {
+      type: 'video',
+      trackId: 'v1',
+      from: 600,
+      durationInFrames: 30,
+      label: 'x',
+      mediaId: 'other-project-vid',
+    }
+    await expect(engine({ op: 'addItem', item })).rejects.toThrow(/not in Media/)
+    await expect(
+      engine({ op: 'updateItem', id: 'lib-vid', updates: { mediaId: 'other-project-vid' } }),
+    ).rejects.toThrow(/not in Media/)
+    await expect(
+      engine({ op: 'placeMedia', mediaId: 'other-project-vid', from: 600 }),
+    ).rejects.toThrow(/not in Media/)
+    await expect(
+      engine({ op: 'placeAudio', mediaId: 'other-project-aud', from: 0 }),
+    ).rejects.toThrow(/not in Media/)
+    await expect(
+      engine({ op: 'replaceMedia', fromMediaId: 'lib-vid', toMediaId: 'other-project-vid' }),
+    ).rejects.toThrow(/not in Media/)
+    await expect(
+      engine({
+        op: 'createSequence',
+        name: 'S',
+        pieces: [{ mediaId: 'other-project-vid', sourceStart: 0, sourceEnd: 1 }],
+      }),
+    ).rejects.toThrow(/not in Media/)
+    expect(snapshot()).toBe(before)
   })
 })
 
@@ -548,7 +591,7 @@ describe('a project saved with clips that have only a src', () => {
   })
 })
 
-describe('a value the editor writes into a style or a selector', () => {
+describe('values keep the shape of their field', () => {
   const shape = (fields: Record<string, unknown>) => ({
     op: 'addItem',
     item: {
@@ -562,27 +605,15 @@ describe('a value the editor writes into a style or a selector', () => {
       ...fields,
     },
   })
-  const STYLE_LOADS: Array<[string, Op]> = [
-    [
-      'a fill that is a loading CSS image',
-      shape({ shapeType: 'unknown', fillColor: 'image-set("pixel?who=app" 1x)' }),
-    ],
-    [
-      'a gradient stop that closes the gradient early',
-      shape({ fillType: 'linear', gradientEndColor: 'red), image-set("x" 1x' }),
-    ],
-    [
-      'a mask whose id closes its url(#…) reference',
-      shape({ id: 'x),image-set("pixel" 1x)', isMask: true }),
-    ],
-    ['an item id the item index reads as its own machinery', shape({ id: '__proto__' })],
-    [
-      'a font name that leaves its selector',
-      { op: 'addText', text: 'Hi', fontFamily: 'Inter"],x' },
-    ],
+  const OUT_OF_SHAPE: Array<[string, Op]> = [
+    ['a fill', shape({ shapeType: 'unknown', fillColor: 'image-set("pixel?who=app" 1x)' })],
+    ['a gradient stop', shape({ fillType: 'linear', gradientEndColor: 'red), image-set("x" 1x' })],
+    ['a mask id', shape({ id: 'x),image-set("pixel" 1x)', isMask: true })],
+    ['an item id', shape({ id: '__proto__' })],
+    ['a font name', { op: 'addText', text: 'Hi', fontFamily: 'Inter"],x' }],
   ]
 
-  it.each(STYLE_LOADS)(
+  it.each(OUT_OF_SHAPE)(
     'refuses %s at the bridge and in the engine, nothing changed',
     async (_name, op) => {
       const before = snapshot()

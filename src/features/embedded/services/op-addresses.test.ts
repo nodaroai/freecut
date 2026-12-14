@@ -38,7 +38,7 @@ describe('source fields', () => {
     'thumb.nail',
     's\u200brc',
     'ｓｒｃ',
-  ])('refuses %j whatever its value, at any depth', (key) => {
+  ])('refuses source field %# whatever its value, at any depth', (key) => {
     for (const value of ['', 'blob:x', 0, null, { inner: 1 }]) {
       expect(codeOf({ op: 'updateItem', id: 'a', updates: { [key]: value } }), key).toBe(
         'source_field',
@@ -62,7 +62,7 @@ describe('source fields', () => {
     'label',
     'trackId',
   ])('lets the editor’s own field %j through', (key) => {
-    expect(codeOf({ op: 'updateItem', id: 'a', updates: { [key]: 1 } })).toBeNull()
+    expect(codeOf({ op: 'updateItem', id: 'a', updates: { [key]: 'clip-1' } })).toBeNull()
   })
 
   it('names the field, never its value', () => {
@@ -78,7 +78,7 @@ describe('source fields', () => {
   })
 })
 
-describe('loadable strings', () => {
+describe('strings', () => {
   it.each([
     'https://example.invalid/x.png',
     'HTTPS://EXAMPLE.INVALID',
@@ -114,7 +114,7 @@ describe('loadable strings', () => {
     'url\u200d(x)',
     '/\u2060/x',
     '/\r/x',
-  ])('refuses %j', (value) => {
+  ])('refuses string %#', (value) => {
     expect(codeOf(inLabelFree(value)), value).toBe('address')
   })
 
@@ -256,7 +256,7 @@ describe('fieldOf', () => {
   })
 })
 
-describe('loading CSS functions', () => {
+describe('style functions', () => {
   it.each([
     'image-set("pixel?who=app" 1x)',
     '-webkit-image-set("pixel" 1x)',
@@ -270,7 +270,7 @@ describe('loading CSS functions', () => {
     'IMAGE-SET("x" 1x)',
     'image-set&#40;"x" 1x)',
     'image%2Dset("x" 1x)',
-  ])('refuses %j in any string that is not on-screen text', (value) => {
+  ])('refuses style string %# where it is not on-screen text', (value) => {
     expect(codeOf(inLabelFree(value)), value).toBe('address')
   })
 
@@ -294,7 +294,7 @@ describe('on-screen text', () => {
     'image-set("x" 1x) is a CSS function',
   ]
 
-  it.each(titles)('a title may say %j', (text) => {
+  it.each(titles)('a title may say anything (case %#)', (text) => {
     expect(codeOf({ op: 'addText', text, label: text })).toBeNull()
     expect(
       codeOf({
@@ -347,7 +347,6 @@ describe('on-screen text', () => {
   it('is exempt only at its own paths: the same field anywhere else is read as every string', () => {
     const text = 'Visit https://nodaro.ai'
     for (const op of [
-      { op: 'createSequence', name: text, pieces: [] },
       { op: 'moveItem', id: 'a', from: 0, text },
       { op: 'addItem', item: { type: 'text', effects: [{ text }] } },
       { op: 'addItem', label: text, item: { type: 'text' } },
@@ -363,7 +362,7 @@ describe('on-screen text', () => {
     }
   })
 
-  it('holds a caption’s <font color> to a colour', () => {
+  it('holds a caption’s colour markup to a colour', () => {
     const cue = (text: string) => ({
       op: 'addItem',
       item: { type: 'subtitle', cues: [{ id: 'c1', text }] },
@@ -424,7 +423,7 @@ describe('colours', () => {
     'var(--x)',
     'rgb(calc(1),2,3)',
     '#ggg',
-  ])('refuses %j in a colour field', (value) => {
+  ])('refuses value %# in a colour field', (value) => {
     expect(codeOf({ op: 'addItem', item: { type: 'shape', fillColor: value } })).toBe(
       'not_a_colour',
     )
@@ -484,7 +483,7 @@ describe('font names', () => {
   })
 
   it.each(['Inter"]', 'Inter&display=x', 'Inter#x', 'Inter, serif', '"Inter"', ' Inter', ''])(
-    'refuses %j',
+    'refuses font name %#',
     (fontFamily) => {
       expect(codeOf({ op: 'addText', text: 'x', fontFamily })).toBe('not_a_font')
     },
@@ -519,7 +518,7 @@ describe('ids', () => {
     '__proto__',
     'constructor',
     'prototype',
-  ])('refuses %j', (id) => {
+  ])('refuses id %#', (id) => {
     expect(codeOf({ op: 'addItem', item: { id, type: 'shape', isMask: true } })).toBe('not_an_id')
     expect(codeOf({ op: 'removeItems', ids: ['ok', id] })).toBe('not_an_id')
     expect(codeOf({ op: 'updateItem', id: 'a', updates: { linkedGroupId: id } })).toBe('not_an_id')
@@ -529,7 +528,7 @@ describe('ids', () => {
 
 describe('reserved names', () => {
   it.each(['__proto__', 'constructor', 'prototype'])(
-    'refuses %j as a key anywhere, naming only its holder',
+    'refuses reserved name %# as a key anywhere, naming only its holder',
     (key) => {
       const updates = JSON.parse(`{"textOverrides": {"${key}": "x"}}`) as Record<string, unknown>
       const problem = problemOf({ op: 'updateItem', id: 'a', updates })
@@ -541,4 +540,57 @@ describe('reserved names', () => {
       expect(codeOf(JSON.parse(`{"op": "moveItem", "${key}": 1}`) as Op)).toBe('reserved_name')
     },
   )
+})
+
+describe('names and a lottie’s own ids', () => {
+  it('lets a sequence’s name say anything, as on-screen text', () => {
+    expect(codeOf({ op: 'createSequence', name: 'Intro:Setup // Live', pieces: [] })).toBeNull()
+  })
+
+  it('lets a lottie name its themes and animations as its file does', () => {
+    expect(
+      codeOf({
+        op: 'updateItem',
+        id: 'a',
+        updates: { themeId: 'Dark mode', animationId: 'Main loop (v2)' },
+      }),
+    ).toBeNull()
+    expect(codeOf({ op: 'updateItem', id: 'a', updates: { themeId: 'a\u0000b' } })).toBe(
+      'not_an_id',
+    )
+    expect(codeOf({ op: 'updateItem', id: 'a', updates: { animationId: '__proto__' } })).toBe(
+      'not_an_id',
+    )
+  })
+})
+
+describe('the places of on-screen text', () => {
+  it('are exact: a value one level below one is read as every other value', () => {
+    expect(codeOf({ op: 'addText', text: { inner: 'https://x.example' } })).toBe('address')
+    expect(codeOf({ op: 'updateItem', id: 'a', updates: { label: ['https://x.example'] } })).toBe(
+      'address',
+    )
+    expect(
+      codeOf({ op: 'addMarkers', markers: [{ frame: 0, label: { inner: 'https://x.example' } }] }),
+    ).toBe('address')
+  })
+})
+
+describe('id fields', () => {
+  it.each([[['m1']], [{ id: 'm1' }], [7], ['']])(
+    'hold an id and nothing else (case %#)',
+    (value) => {
+      expect(
+        codeOf({ op: 'addItem', item: { type: 'video', trackId: 'v1', mediaId: value } }),
+      ).toBe('not_an_id')
+      expect(codeOf({ op: 'moveItem', id: 'a', from: 0, trackId: value })).toBe('not_an_id')
+    },
+  )
+
+  it('hold a list of ids where they name several, and a null where an operation clears one', () => {
+    expect(codeOf({ op: 'removeItems', ids: ['a', 'b'] })).toBeNull()
+    expect(codeOf({ op: 'removeItems', ids: 'a' })).toBe('not_an_id')
+    expect(codeOf({ op: 'removeItems', ids: [['a']] })).toBe('not_an_id')
+    expect(codeOf({ op: 'setTransformParent', id: 'a', parentItemId: null })).toBeNull()
+  })
 })

@@ -42,6 +42,8 @@ vi.mock('../deps/media-library-contract', async () => {
     })),
   }
 })
+const notices = vi.hoisted(() => ({ warning: vi.fn() }))
+vi.mock('sonner', () => ({ toast: notices }))
 vi.mock('./embedded-workspace', () => ({ ensureEmbeddedWorkspaceMounted: vi.fn(async () => {}) }))
 vi.mock('./timeline-add', () => ({
   addMediaToTimelineAtPlayhead: vi.fn(async () => ({ track: 'A1', at: 0 })),
@@ -92,7 +94,7 @@ const fetched = () => vi.mocked(fetch).mock.calls.map((call) => String(call[0]))
 
 // The module keeps the parent's list for the page's life: these run in order.
 describe('NODARO_LOAD_VIDEO fetches a video only from where the parent keeps its media', () => {
-  it('fetches any https address while the parent has named no media origins, and nothing else', async () => {
+  it('follows its own fetch rule until the parent names its media origins', async () => {
     send('NODARO_LOAD_VIDEO', { videoUrl: 'https://cdn.example/a.mp4' })
     await vi.waitFor(() => expect(openEditor).toHaveBeenCalledOnce())
     expect(fetched()).toEqual(['https://cdn.example/a.mp4'])
@@ -132,6 +134,25 @@ describe('NODARO_LOAD_VIDEO fetches a video only from where the parent keeps its
   })
 })
 
+describe('NODARO_LOAD_VIDEO and the media origins it names', () => {
+  it('takes the list even from a load it does not start, and never follows a redirect', async () => {
+    useEmbeddedStore.setState({ isImporting: true })
+    send('NODARO_LOAD_VIDEO', { mediaOrigins: ['https://late.example'] })
+    useEmbeddedStore.setState({ isImporting: false })
+
+    const errors = posted('FREECUT_ERROR').length
+    send('NODARO_LOAD_VIDEO', { videoUrl: 'https://media.example/a.mp4' })
+    await vi.waitFor(() => expect(posted('FREECUT_ERROR').length).toBeGreaterThan(errors))
+    expect(fetched()).toEqual([])
+
+    await vi.waitFor(() => expect(useEmbeddedStore.getState().isImporting).toBe(false))
+    send('NODARO_LOAD_VIDEO', { videoUrl: 'https://late.example/a.mp4' })
+    await vi.waitFor(() => expect(openEditor).toHaveBeenCalledOnce())
+    expect(fetched()).toEqual(['https://late.example/a.mp4'])
+    expect(vi.mocked(fetch).mock.calls[0]![1]).toMatchObject({ redirect: 'error' })
+  })
+})
+
 describe('NODARO_LOAD_VIDEO restores a saved project with no saved sources', () => {
   it('drops every saved source, in the timeline and in its sequences', async () => {
     const sources = {
@@ -157,13 +178,20 @@ describe('NODARO_LOAD_VIDEO restores a saved project with no saved sources', () 
             { id: 'title', type: 'text', text: 'Hi' },
           ],
           compositions: [
-            { id: 'seq', items: [{ id: 'inner', type: 'audio', ...sources }], tracks: [] },
+            {
+              id: 'seq',
+              items: [{ id: 'inner', type: 'audio', mediaId: 'other-media', ...sources }],
+              tracks: [],
+            },
           ],
         },
       },
     })
+    notices.warning.mockClear()
     send('NODARO_LOAD_VIDEO', { videoBuffer: new ArrayBuffer(8), projectJson })
     await vi.waitFor(() => expect(openEditor).toHaveBeenCalledOnce())
+    // Parts were left out: the person is told once.
+    expect(notices.warning).toHaveBeenCalledTimes(1)
 
     const timeline = vi.mocked(updateProject).mock.calls.at(-1)![1].timeline as {
       items: Array<Record<string, unknown>>
@@ -177,6 +205,10 @@ describe('NODARO_LOAD_VIDEO restores a saved project with no saved sources', () 
     }
     expect(timeline.items[0]).toMatchObject({ id: 'clip', isReversed: true })
     expect(timeline.items[0]!.mediaId).toMatch(/^media-/)
+    // A file the main timeline never named reads as a new id: its clip shows as missing.
+    const inner = timeline.compositions[0]!.items[0]!.mediaId
+    expect(inner).not.toBe('other-media')
+    expect(inner).not.toBe(timeline.items[0]!.mediaId)
     expect(timeline.items[2]).toMatchObject({ id: 'title', type: 'text', text: 'Hi' })
   })
 })

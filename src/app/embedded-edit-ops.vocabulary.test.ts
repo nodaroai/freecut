@@ -1,10 +1,9 @@
 // @vitest-environment node
 
-// The rule against addresses read on the editor's real vocabulary: every
-// operation the page itself builds, every effect with every one of its
-// parameters, and random operations made of real fields pass; the same
-// operations with a source field or a loading string planted anywhere in them
-// do not.
+// The rule read on the editor's real vocabulary: every operation the page
+// itself builds, every effect with every one of its parameters, and random
+// operations made of real fields pass; the same with a part that breaks the
+// rule anywhere in them do not.
 import { describe, expect, it } from 'vite-plus/test'
 
 import { opsAddressProblem } from '@/features/embedded/services/op-addresses'
@@ -197,7 +196,7 @@ describe('the page’s own operations', () => {
     for (const op of PAGE_OPERATIONS('Title')) expect(known.has(op.op), op.op).toBe(true)
   })
 
-  it.each(SAID)('pass whole, with titles, captions and labels saying %j', (text) => {
+  it.each(SAID)('pass whole, whatever their titles, captions and labels say (case %#)', (text) => {
     const ops = PAGE_OPERATIONS(text)
     expect(opsAddressProblem(ops)).toBeNull()
     for (const op of ops) expect(opsAddressProblem([op]), op.op).toBeNull()
@@ -394,7 +393,7 @@ describe('random operations from the real vocabulary', () => {
     }
   })
 
-  it('are refused with a source field planted anywhere, whatever its value', () => {
+  it('are refused with a source field anywhere, whatever its value', () => {
     for (const seed of SEEDS) {
       const random = generator(seed)
       const batch = Array.from({ length: 1 + random.int(4) }, () => randomOperation(random))
@@ -404,7 +403,7 @@ describe('random operations from the real vocabulary', () => {
     }
   })
 
-  it('are refused with a loading string planted anywhere, as a value or as a key', () => {
+  it('are refused with a refused string anywhere, as a value or as a key', () => {
     for (const seed of SEEDS) {
       const random = generator(seed)
       const batch = Array.from({ length: 1 + random.int(4) }, () => randomOperation(random))

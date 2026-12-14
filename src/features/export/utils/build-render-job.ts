@@ -7,6 +7,7 @@
  * resolved (codec fallback) up front so the queue shows the real output format.
  */
 
+import { sanitizeWorkspaceFileName } from '@/infrastructure/storage/workspace-fs/paths'
 import type { ExtendedExportSettings } from '@/types/export'
 import type { ProjectMarker } from '@/types/timeline'
 import {
@@ -126,7 +127,10 @@ function assembleJob(
 
   const label = rangeLabel(inPoint, outPoint, capture.fps)
   const displayName = name ?? `${capture.projectName}${label}`
-  const fileName = `${capture.projectName}${label}.${clientSettings.container}`
+  // A project or sequence name is text; the file it names is cleaned as a file name.
+  const fileName = sanitizeWorkspaceFileName(
+    `${capture.projectName}${label}.${clientSettings.container}`,
+  )
 
   return {
     id: crypto.randomUUID(),

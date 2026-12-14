@@ -7,6 +7,9 @@
       "edited": "Editado",
       "viewOnly": "Original · solo vista",
       "divider": "Posición de la división"
+    },
+    "project": {
+      "partsLeftOut": "Algunas partes de este proyecto no se pudieron cargar y se omitieron."
     }
   }
 }

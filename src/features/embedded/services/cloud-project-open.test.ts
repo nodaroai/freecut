@@ -88,6 +88,8 @@ vi.mock('../deps/timeline-contract', async () => {
     loadTimeline: vi.fn(async () => {}),
   }
 })
+const notices = vi.hoisted(() => ({ warning: vi.fn() }))
+vi.mock('sonner', () => ({ toast: notices }))
 vi.mock('./embedded-workspace', () => ({ ensureEmbeddedWorkspaceMounted: vi.fn(async () => {}) }))
 // The project file handed over is the project the store holds as current,
 // with the newest edit in its history.
@@ -206,6 +208,9 @@ async function drive<T>(promise: Promise<T>): Promise<T> {
   for (let i = 0; !done && i < 10_000; i++) await vi.advanceTimersByTimeAsync(250)
   return promise
 }
+
+/** A media id the open made for a file that did not arrive. */
+const NEW_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 const media = (id: string, ref = `ref-${id}`) => ({
   mediaId: id,
@@ -403,7 +408,10 @@ describe('NODARO_OPEN_PROJECT', () => {
     await open({ requestId: 'o2', projectJson, media: [media('m1'), media('m2')] })
 
     expect(opened()).toMatchObject({ requestId: 'o2', ok: true, missing: ['m2'], revision: 0 })
-    expect(written().timeline.items.map((item) => item.mediaId)).toEqual(['new-m1.mp4', 'm2'])
+    const [arrived, notArrived] = written().timeline.items.map((item) => item.mediaId)
+    expect(arrived).toBe('new-m1.mp4')
+    // A clip whose file did not arrive shows as missing: its id reads no file of this browser.
+    expect(notArrived).toMatch(NEW_ID)
     expect(refsByMediaId()).toEqual({ 'new-m1.mp4': 'ref-m1' })
   })
 
@@ -430,12 +438,10 @@ describe('NODARO_OPEN_PROJECT', () => {
     await open({ requestId: 'o3', projectJson, media: [media('m1'), media('m2'), media('m3')] })
 
     expect(opened()).toMatchObject({ ok: true, missing: ['m1', 'm2', 'm9'] })
-    expect(written().timeline.items.map((item) => item.mediaId)).toEqual([
-      'm1',
-      'm2',
-      'new-m3.mp4',
-      'm9',
-    ])
+    const ids = written().timeline.items.map((item) => item.mediaId)
+    expect(ids[2]).toBe('new-m3.mp4')
+    for (const index of [0, 1, 3]) expect(ids[index]).toMatch(NEW_ID)
+    expect(new Set(ids).size).toBe(4)
   })
 
   it('fetches four media at a time', async () => {
@@ -601,6 +607,26 @@ describe('NODARO_OPEN_PROJECT', () => {
     expect(useEmbeddedStore.getState().isImporting).toBe(false)
   })
 
+  it('tells the person once when parts of the project were left out, and never otherwise', async () => {
+    notices.warning.mockClear()
+    await open({
+      requestId: 'n1',
+      projectJson: savedProject({ items: [{ id: 'i1', mediaId: 'm1' }] }),
+      media: [media('m1')],
+    })
+    expect(notices.warning).not.toHaveBeenCalled()
+
+    const projectJson = savedProject({
+      items: [
+        { id: 'i1', mediaId: 'm1' },
+        { id: 's1', type: 'shape', fillColor: 'image-set("/p" 1x)', strokeColor: 'url(/p)' },
+      ],
+    })
+    await open({ requestId: 'n2', projectJson, media: [media('m1')] })
+    expect(notices.warning).toHaveBeenCalledTimes(1)
+    expect(written().timeline.items[1]).not.toHaveProperty('fillColor')
+  })
+
   it('points the captions and subtitles of an item at the imported media too', async () => {
     const projectJson = savedProject({
       items: [
@@ -618,7 +644,8 @@ describe('NODARO_OPEN_PROJECT', () => {
 
     const [video, subtitle, imported] = written().timeline.items
     expect(video!.transcriptCaptions).toMatchObject({ mediaId: 'new-m1.mp4', enabled: true })
-    expect(subtitle!.source).toEqual({ type: 'transcript', mediaId: 'm2', clipId: 'i1' })
+    expect(subtitle!.source).toMatchObject({ type: 'transcript', clipId: 'i1' })
+    expect((subtitle!.source as { mediaId: string }).mediaId).toMatch(NEW_ID)
     expect(imported!.source).toEqual({ type: 'subtitle-import', fileName: 'a.srt' })
     expect(opened()).toMatchObject({ ok: true, missing: ['m2'] })
   })
@@ -1032,7 +1059,7 @@ describe('NODARO_OPEN_PROJECT', () => {
 
       expect(opened()).toMatchObject({ ok: true, missing: ['m1', 'm2'] })
       expect(fetch).not.toHaveBeenCalled()
-      expect(written().timeline.items.map((item) => item.mediaId)).toEqual(['m1', 'm2'])
+      for (const item of written().timeline.items) expect(item.mediaId).toMatch(NEW_ID)
     })
   })
 

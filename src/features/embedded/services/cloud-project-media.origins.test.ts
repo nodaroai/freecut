@@ -16,7 +16,7 @@ vi.mock('../deps/media-library-contract', () => {
 })
 
 import type { ProjectTimeline } from '@/types/project'
-import { importMedia, remapTimeline } from './cloud-project-media'
+import { importMedia, readOpenedProject } from './cloud-project-media'
 import { takeMediaOrigins } from './media-origins'
 
 const entry = (mediaId: string, url: string) => ({
@@ -36,7 +36,7 @@ const stubFetch = () =>
 
 describe('fetching a saved project’s media', () => {
   // The module keeps the parent's list for the page's life: these run in order.
-  it('fetches any https address while the parent has named no media origins, and nothing else', async () => {
+  it('follows its own fetch rule until the parent names its media origins', async () => {
     stubFetch()
     const { imported } = await importMedia(
       [
@@ -83,6 +83,13 @@ describe('fetching a saved project’s media', () => {
     const { imported } = await importMedia([entry('a', 'https://media.example/a.mp4')], 'p1')
     expect(imported.size).toBe(0)
     expect(fetched()).toEqual([])
+  })
+
+  it('never follows a redirect', async () => {
+    takeMediaOrigins(['https://media.example'])
+    stubFetch()
+    await importMedia([entry('a', 'https://media.example/a.mp4')], 'p1')
+    expect(vi.mocked(fetch).mock.calls[0]![1]).toMatchObject({ redirect: 'error' })
   })
 
   it('keeps the list it has when a parent sends something that is not one', async () => {
@@ -132,17 +139,17 @@ describe('a saved project’s items', () => {
     } as unknown as ProjectTimeline
     const missing = new Set<string>()
 
-    const remapped = remapTimeline(timeline, new Map([['m1', 'new-m1']]), missing)
+    const remapped = readOpenedProject({ timeline }, new Map([['m1', 'new-m1']]), missing).timeline!
 
     for (const item of [...remapped.items, ...remapped.compositions![0]!.items]) {
       expect(sourceKeys(item), item.id).toEqual([])
     }
-    expect(remapped.items.map((item) => item.mediaId)).toEqual([
-      'new-m1',
-      'gone',
-      undefined,
-      undefined,
-    ])
+    const [arrived, notArrived, noMedia, title] = remapped.items.map((item) => item.mediaId)
+    expect(arrived).toBe('new-m1')
+    expect(notArrived).not.toBe('gone')
+    // The same file reads as the same new id wherever it is named.
+    expect(remapped.compositions![0]!.items[0]!.mediaId).toBe(notArrived)
+    expect([noMedia, title]).toEqual([undefined, undefined])
     // A reversed clip stays reversed; the editor reverses it itself.
     expect(remapped.items[0]).toMatchObject({ isReversed: true })
     expect(remapped.items[3]).toEqual({ id: 'title', type: 'text', text: 'Hi' })

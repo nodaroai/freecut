@@ -1,79 +1,27 @@
 /**
- * No address and no source field in the operations a parent sends
- * (NODARO_APPLY_OPS). Media reach the timeline only from the editor's own
- * Media: an operation names a file by its media id, or by the `ref` of an
- * import the parent started, and never by where the file lives. The bridge
- * reads every operation whole, at every depth, every key and every string,
+ * The rule for what a parent may hand the editor: media come only from the
+ * editor's own Media, named by media id or by the ref of an import, and every
+ * value keeps the shape of its field. The bridge reads every operation whole,
  * before anything is prepared or applied, and refuses the whole batch at the
- * first part that breaks the rule. A batch is refused, never cleaned. The
- * operations engine reads each operation again (`src/app/embedded-edit-ops.ts`),
- * so the rule holds for whatever calls it.
+ * first part that breaks the rule; the operations engine reads each operation
+ * again, so the rule holds for whatever calls it; and a project a parent hands
+ * the editor is read by the same rule, part by part (`project-values.ts`).
  *
- * SOURCE KEYS, refused whatever their value (`isSourceKey`), read lower-cased
- * without "_", "-", ".", spaces and invisible characters: any key that begins
- * with `reverseconform`, `src`, `url`, `uri` or `href`, ends in `src`,
- * `srcset`, `url`, `uri`, `href` or `path` (with or without a plural "s"), or
- * is `thumbnail`.
- *
- * RESERVED NAMES: `__proto__`, `constructor` and `prototype` are refused as a
- * key anywhere and as the value of an id field (the editor indexes items,
- * media and compositions by id in plain objects).
- *
- * LOADABLE STRINGS, refused in every string and every key (`isLoadable`), read
- * as a URL parser reads them (compatibility forms undone, invisible
- * characters, tabs and line breaks dropped, the ends trimmed, lower-cased) and
- * again with ASCII percent escapes and character references decoded: a scheme
- * (a letter-led word straight before a colon with something other than a
- * space after it: `https:`, `blob:x`, `data:…`, any `xxx:y`), a string that
- * starts `javascript:`, `vbscript:`, `livescript:` or `data:` whatever
- * follows, `//` anywhere, any backslash, and a CSS function that loads
- * (`url(`, `image-set(`, `image(`, `cross-fade(`, `element(`, `src(`, with or
- * without a vendor prefix) or `@import`. The editor's own ids written with a
- * colon (`EDITOR_COLON_IDS`: an effect's keyframe property, a path vertex's, a
- * lottie slot's override key), matched whole, are no scheme. Times and ratios
- * ("12:30", "16:9") are not either: a scheme starts with a letter.
- *
- * ON-SCREEN TEXT (`ON_SCREEN_TEXT_PATHS`): the texts the editor only ever
- * draws or lists as text (a text item's text and spans, caption and subtitle
- * cues and their words, an item's or a marker's label, a lottie's text
- * overrides) are not given the loadable reading: a title may name a web
- * address. Exact paths per operation (`ITEM_TEXT` says what the editor does
- * with each), so a field of the same name anywhere else is read as every
- * string is; a `<font color>` inside one still holds a colour.
- *
- * SHAPES, for the fields whose value the editor writes into a style or a
- * selector (`fieldShape`): a colour field (a key that begins or ends with
- * "color", and every value of a lottie's `colorOverrides`) holds a colour (hex,
- * a colour function of numbers, or a colour's name); a gradient map's
- * `customStops` holds hex colours separated by commas; `fontFamily` holds a
- * font's name; an id field (`id`, `ids`, and keys ending in `Id` or `Ids`)
- * holds an id: no "(", ")", ",", quotes, "#", "[", "]", "{", "}", "<", ">",
- * ";", "=", backslash, whitespace or control character.
- *
- * INLINE DATA (`INLINE_DATA_PATHS`): a LUT effect carries its colour table as
- * base64 text (`params.lutData`), whose alphabet holds "/". At exactly those
- * paths a whole base64 value that does not start with "/" passes, up to
- * `INLINE_DATA_MAX_CHARS` characters.
- *
- * JSON ONLY: every value is a string, a number, a boolean, null, a list or a
- * plain object. Anything else a message can carry (a Map, a Blob, a Date…) is
- * refused, so no part of an operation is out of the walk's reach.
- *
- * LIMITS (`OPS_WALK_LIMITS`): 32 levels of nesting (an operation is level 0;
- * the deepest field an operation has is about 7 down) and 250,000 values in a
- * batch. Past either, the batch is refused before anything more is read.
+ * - Fields that name where a file lives are never taken (`isSourceKey`).
+ * - Strings are read as a browser would read them before any is taken, except
+ *   the texts the editor only draws or lists as text, at their exact paths.
+ * - Fields the editor writes into a style or a selector keep their field's
+ *   shape (`shapeOfKey`).
+ * - Only plain JSON values are read, to a bounded depth and size.
  *
  * A refusal has a fixed `code` and a message naming the operation's index and
- * the field's path, never a value: a key that is itself refused for holding an
- * address or a reserved name is named by the path of the object holding it,
- * and a key that is not a plain name is shown as `[…]`.
- *
- * The platform that relays agents' batches holds them to the same rule where
- * the two overlap; this module is the editor's own copy and depends on nothing.
+ * the field's path, never a value. The platform that relays agents' batches
+ * holds them to the same rule where the two overlap; this module is the
+ * editor's own copy and depends on nothing.
  */
 
 /** The most the walk reads before it refuses a batch. */
-const OPS_WALK_LIMITS = { depth: 32, values: 250_000 } as const
+export const OPS_WALK_LIMITS = { depth: 32, values: 250_000 } as const
 
 /** The longest inline LUT data that passes as data. */
 const INLINE_DATA_MAX_CHARS = 262_144
@@ -108,7 +56,7 @@ const keyReading = (key: string): string =>
   key.normalize('NFKC').replace(KEY_SPELLING, '').toLowerCase()
 
 /** Whether a key is a source key, refused whatever its value. */
-export function isSourceKey(key: string): boolean {
+function isSourceKey(key: string): boolean {
   const read = keyReading(key)
   return (
     SOURCE_KEY_NAMES.includes(read) ||
@@ -131,26 +79,19 @@ function trimmedForUrl(text: string): string {
   return text.slice(start, end)
 }
 
-/**
- * The editor's own ids written with a colon, matched whole: an effect's
- * keyframe property (`effect:<effect type>:<effect id>:<parameter>`), a path
- * vertex's (`pathVertex:<n>:<component>`), and a lottie slot's override key
- * (`s:<slot id>`). Only the scheme reading is waived for them.
- */
+/** The editor's own ids written with a colon, matched whole. */
 const EDITOR_COLON_IDS: readonly RegExp[] = [
   /^effect:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}$/,
   /^pathVertex:\d{1,6}:(?:positionX|positionY|inX|inY|outX|outY)$/,
   /^s:[\p{L}\p{N} _.-]{1,128}$/u,
 ]
 
-/** A scheme: a letter-led word straight before a colon with something other than a space after it. */
+/** Forms a browser or a URL parser reads as an address. */
 const SCHEME = /(?:^|[^a-z0-9+.-])[a-z][a-z0-9+.-]*:(?!\s|$)/
-/** A string a browser runs or decodes as an address whatever follows the colon. */
 const LEADING_SCRIPT_OR_DATA = /^(?:javascript|vbscript|livescript|data):/
-/** A CSS function that loads what it names, with or without a vendor prefix, and `@import`. */
 const CSS_LOADING =
   /(?:^|[^a-z0-9_-])(?:-webkit-|-moz-|-o-|-ms-)?(?:url|image-set|image|cross-fade|element|src)\s*\(|@import/
-/** ASCII percent escapes and character references, decoded once to read the forms again. */
+/** Escapes decoded once, to read a string again. */
 const PERCENT_ASCII = /%([0-7][0-9a-f])/gi
 const CHARACTER_REFERENCE =
   /&#(?:x([0-9a-f]{1,6})|([0-9]{1,7}));?|&(colon|sol|bsol|lpar|period|commat);/gi
@@ -163,11 +104,7 @@ const NAMED_REFERENCES: Readonly<Record<string, string>> = {
   commat: '@',
 }
 
-/**
- * A string with no character a loadable form needs: ASCII letters, digits,
- * spaces and punctuation that cannot start, join or hide one (no ".", ":",
- * "/", "\\", "@", "%", "&", "(", nothing outside ASCII). Read no further.
- */
+/** A string with none of the characters any of those forms needs: read no further. */
 const PLAIN = /^[A-Za-z0-9 _#,!?'"+*;=<>[\]{}|~^$\t\n\r-]*$/
 
 /** A compatibility-folded string as a URL parser reads it. */
@@ -194,7 +131,7 @@ function decodedReferences(read: string): string {
 
 const isEditorColonId = (text: string): boolean => EDITOR_COLON_IDS.some((id) => id.test(text))
 
-/** Whether one reading holds a loadable form. */
+/** Whether one reading holds one of those forms. */
 const loadableIn = (read: string, colonId: boolean): boolean =>
   (!colonId && SCHEME.test(read)) ||
   LEADING_SCRIPT_OR_DATA.test(read) ||
@@ -202,15 +139,11 @@ const loadableIn = (read: string, colonId: boolean): boolean =>
   read.includes('\\') ||
   CSS_LOADING.test(read)
 
-/**
- * Whether a string holds a form a browser or a URL parser loads or resolves: a
- * scheme, `//`, a backslash or a CSS function that loads; read as a URL parser reads it, and
- * again with its ASCII percent escapes and character references decoded.
- */
+/** Whether a string holds a form a browser or a URL parser loads or resolves, read as they read it. */
 function isLoadable(text: string): boolean {
   if (PLAIN.test(text)) return false
   const folded = text.normalize('NFKC')
-  // An editor id as written and as folded: no character folds into a scheme past the check.
+  // An editor id as written and as folded.
   const colonId = isEditorColonId(text.trim()) && isEditorColonId(folded.trim())
   const read = urlReadingOf(folded)
   if (loadableIn(read, colonId)) return true
@@ -226,9 +159,9 @@ function isLoadable(text: string): boolean {
 // ── Where the rule reads otherwise ──────────────────────────────────────────
 
 /** A field's path inside an operation: keys, with `*` for any list index or record key. */
-type FieldPattern = readonly string[]
+export type FieldPattern = readonly string[]
 
-const atPath = (
+export const atPath = (
   patterns: readonly FieldPattern[] | undefined,
   path: readonly (string | number)[],
 ): boolean =>
@@ -240,18 +173,10 @@ const atPath = (
   )
 
 /**
- * The texts of a timeline item the editor only draws or lists as text: in the
- * preview, the renderer and the panels it is drawn (React text, canvas
- * `fillText`, glyphs), shown as a `title` or `aria-label`, used as a React key
- * or a render-cache key, written into exported subtitles, and, for a label, in
- * a file name the workspace cleans of every character a path needs
- * (`sanitizeWorkspaceFileName`) and as a file-name ending that picks a GIF or
- * WebP decoder. A lottie's text override is written only into its text
- * layer's string (`lottie-text.ts`). None of it is fetched, run, or written
- * into a style or a selector; the one style a text reaches, a caption's
- * `<font color>`, is held to a colour (`fontColourProblem`).
+ * The texts of a timeline item the editor only draws or lists as text (a
+ * name used for a file is cleaned where the file is named).
  */
-const ITEM_TEXT = (item: string): FieldPattern[] => [
+export const ITEM_TEXT = (item: string): FieldPattern[] => [
   [item, 'text'],
   [item, 'label'],
   [item, 'textSpans', '*', 'text'],
@@ -281,6 +206,7 @@ const ON_SCREEN_TEXT_PATHS: Readonly<Record<string, readonly FieldPattern[]>> = 
   addMarkers: [['markers', '*', 'label']],
   placeMedia: [['label']],
   placeAudio: [['label']],
+  createSequence: [['name']],
 }
 
 /** Where a LUT effect's colour table sits, as base64 text, by operation. */
@@ -302,23 +228,26 @@ const isInlineData = (text: string): boolean =>
 // ── Shapes ──────────────────────────────────────────────────────────────────
 
 /** The shape a field's value is held to, from its key, or from the key of the record holding it. */
-type Shape = 'colour' | 'colour-stops' | 'font' | 'id' | null
+export type Shape = 'colour' | 'colour-stops' | 'font' | 'id' | 'ids' | 'lottie-id' | null
 
 /** Names the editor's indexes would read as their own machinery. */
 const RESERVED_NAMES: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype'])
 
 /** The shape of a key's value, as its key reads. */
-function shapeOfKey(key: string): Shape {
+export function shapeOfKey(key: string): Shape {
   const read = keyReading(key)
   if (read === 'customstops') return 'colour-stops'
   if (read === 'fontfamily') return 'font'
   if (/^colou?r|colou?r$/.test(read)) return 'colour'
-  if (key === 'id' || key === 'ids' || /Ids?$/.test(key)) return 'id'
+  // A lottie's own ids are the names its file gives its themes and animations.
+  if (read === 'themeid' || read === 'animationid') return 'lottie-id'
+  if (key === 'ids' || /Ids$/.test(key)) return 'ids'
+  if (key === 'id' || /Id$/.test(key)) return 'id'
   return null
 }
 
 /** The shape of each value of a record, as the record's key reads: a lottie's colour overrides hold colours. */
-const shapeOfRecord = (key: string): Shape =>
+export const shapeOfRecord = (key: string): Shape =>
   keyReading(key) === 'coloroverrides' ? 'colour' : null
 
 /** A number as a colour function writes one: a sign, digits, an exponent and a unit. */
@@ -354,7 +283,12 @@ const FONT_NAME = /^[\p{L}\p{N}][\p{L}\p{N} _.'-]{0,99}$/u
 
 /** An id: none of the characters that end or join a CSS value, a selector or a reference. */
 const NOT_IN_AN_ID = /[\s\p{Cc}()[\]{}<>,;='"`#\\]/u
-const isId = (value: string): boolean => !NOT_IN_AN_ID.test(value) && !RESERVED_NAMES.has(value)
+const isId = (value: string): boolean =>
+  value.length > 0 && !NOT_IN_AN_ID.test(value) && !RESERVED_NAMES.has(value)
+
+/** A lottie theme or animation id: any name its file gives, without control characters. */
+const LOTTIE_ID = /^[^\p{Cc}]{1,256}$/u
+const isLottieId = (value: string): boolean => LOTTIE_ID.test(value) && !RESERVED_NAMES.has(value)
 
 /** Why a string does not hold its field's shape, or null. */
 function shapeProblem(shape: Shape, value: string): OpsAddressCode | null {
@@ -367,10 +301,37 @@ function shapeProblem(shape: Shape, value: string): OpsAddressCode | null {
       return FONT_NAME.test(value) ? null : 'not_a_font'
     case 'id':
       return isId(value) ? null : 'not_an_id'
+    case 'ids':
+      // A list of ids is a list, never one string.
+      return 'not_an_id'
+    case 'lottie-id':
+      return isLottieId(value) ? null : 'not_an_id'
     case null:
       return null
   }
 }
+
+/**
+ * Why a value that is not a string does not hold its field's shape, or null:
+ * an id field holds a string, a list of ids a list (`null` clears an id in an
+ * operation where `nullClears`).
+ */
+export function nonStringShapeProblem(
+  shape: Shape,
+  value: unknown,
+  nullClears: boolean,
+): OpsAddressCode | null {
+  // An absent value is no value.
+  if (value === undefined) return null
+  if (shape === 'id' || shape === 'lottie-id') {
+    return value === null && nullClears ? null : 'not_an_id'
+  }
+  if (shape === 'ids') return Array.isArray(value) ? null : 'not_an_id'
+  return null
+}
+
+/** The shape of a list's entries: every entry of a list of ids is an id. */
+export const entryShape = (shape: Shape): Shape => (shape === 'ids' ? 'id' : shape)
 
 // ── The walk ────────────────────────────────────────────────────────────────
 
@@ -398,7 +359,7 @@ const pathOf = (frame: Frame | null): Array<string | number> => {
 }
 
 /** A plain object as a message or JSON carries one. */
-function isPlainObject(value: object): value is Record<string, unknown> {
+export function isPlainObject(value: object): value is Record<string, unknown> {
   const proto = Object.getPrototypeOf(value) as unknown
   return proto === Object.prototype || proto === null
 }
@@ -417,19 +378,35 @@ function fontColourProblem(text: string): OpsAddressCode | null {
   return null
 }
 
-/** Why one string may not stand where it is, or null. */
-function stringProblem(kind: string, frame: Frame, value: string): OpsAddressCode | null {
-  const shaped = shapeProblem(frame.shape, value)
+/** Where a string sits, as the rule reads it: its field's shape, and whether it is on-screen text or inline data. */
+export interface StringPlace {
+  readonly shape: Shape
+  readonly onScreenText: boolean
+  readonly inlineData: boolean
+}
+
+/** Why one string may not stand where it sits, or null. */
+export function valueProblem(value: string, place: StringPlace): OpsAddressCode | null {
+  const shaped = shapeProblem(place.shape, value)
   if (shaped) return shaped
-  const path = pathOf(frame)
-  if (atPath(ON_SCREEN_TEXT_PATHS[kind], path)) return fontColourProblem(value)
+  if (place.onScreenText) return fontColourProblem(value)
   if (!isLoadable(value)) return null
-  if (atPath(INLINE_DATA_PATHS[kind], path) && isInlineData(value)) return null
+  if (place.inlineData && isInlineData(value)) return null
   return 'address'
 }
 
+/** Why one string of an operation may not stand where it is, or null. */
+function stringProblem(kind: string, frame: Frame, value: string): OpsAddressCode | null {
+  const path = pathOf(frame)
+  return valueProblem(value, {
+    shape: frame.shape,
+    onScreenText: atPath(ON_SCREEN_TEXT_PATHS[kind], path),
+    inlineData: atPath(INLINE_DATA_PATHS[kind], path),
+  })
+}
+
 /** Why one key may not stand in an operation, and whether the key itself is named, or null. */
-function keyProblem(key: string): { code: OpsAddressCode; named: boolean } | null {
+export function keyProblem(key: string): { code: OpsAddressCode; named: boolean } | null {
   // A key holding an address or a reserved name is never named back: the path stops at its holder.
   if (RESERVED_NAMES.has(key)) return { code: 'reserved_name', named: false }
   if (isLoadable(key)) return { code: 'address_in_key', named: false }
@@ -450,7 +427,7 @@ function childrenOf(
       parent: frame,
       segment: i,
       depth,
-      shape: frame.shape,
+      shape: entryShape(frame.shape),
     }))
   }
   const children: Frame[] = []
@@ -502,6 +479,8 @@ export function opsAddressProblem(ops: readonly unknown[]): OpsAddressProblem | 
       if (typeof value === 'function' || typeof value === 'symbol' || typeof value === 'bigint') {
         return refused(frame, 'not_json')
       }
+      const shaped = nonStringShapeProblem(frame.shape, value, true)
+      if (shaped) return refused(frame, shaped)
       if (typeof value !== 'object' || value === null) continue
       if (!Array.isArray(value) && !isPlainObject(value)) return refused(frame, 'not_json')
       if (frame.depth >= OPS_WALK_LIMITS.depth) return refused(frame, 'too_deep')

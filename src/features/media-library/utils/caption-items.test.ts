@@ -727,6 +727,48 @@ describe('caption-items', () => {
     expect(segment?.linkedGroupId).toBe('pair-1')
   })
 
+  it('takes only a caption style’s own fields from a style', () => {
+    const clip: VideoItem = {
+      id: 'video-styled',
+      type: 'video',
+      trackId: 'track-v',
+      from: 0,
+      durationInFrames: 120,
+      label: 'V',
+      mediaId: 'media-1',
+      src: 'blob:test',
+    }
+    const segment = buildSubtitleSegmentForClip({
+      trackId: 'track-captions',
+      cues: [{ id: 'c1', startSeconds: 0.5, endSeconds: 1.5, text: 'Hi' }],
+      clip,
+      timelineFps: 30,
+      canvasWidth: 1920,
+      canvasHeight: 1080,
+      source: { type: 'transcript', mediaId: 'media-1', clipId: clip.id },
+      styleTemplate: {
+        fontSize: 64,
+        color: '#ffcc00',
+        type: 'image',
+        src: 'https://elsewhere.example/p.png',
+        mediaId: '',
+        id: 'other',
+        trackId: 'other',
+        cues: [],
+      } as never,
+    })
+    expect(segment).toMatchObject({
+      type: 'subtitle',
+      mediaId: 'media-1',
+      trackId: 'track-captions',
+      fontSize: 64,
+      color: '#ffcc00',
+    })
+    expect(segment).not.toHaveProperty('src')
+    expect(segment!.id).not.toBe('other')
+    expect(segment!.cues).toHaveLength(1)
+  })
+
   it('omits linkedGroupId when the source clip is solo (not linked to A/V pair)', () => {
     const clip: VideoItem = {
       id: 'video-solo',
@@ -881,12 +923,7 @@ describe('caption-items', () => {
       items: [attachedText, attachedSubtitle, title],
     }
 
-    const tracks = appendVirtualTranscriptCaptionTrack(
-      [videoTrack, captionTrack],
-      30,
-      1920,
-      1080,
-    )
+    const tracks = appendVirtualTranscriptCaptionTrack([videoTrack, captionTrack], 30, 1920, 1080)
 
     expect(tracks).toHaveLength(2)
     expect(tracks.find((track) => track.id === 'track-captions')?.items).toEqual([title])
