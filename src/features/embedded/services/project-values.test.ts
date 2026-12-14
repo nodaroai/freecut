@@ -19,7 +19,7 @@ function keysIn(value: unknown, path = ''): string[] {
   ])
 }
 
-const read = (timeline: unknown, mediaId: (id: string) => string = (id) => id) =>
+const read = (timeline: unknown, mediaId: (id: string) => string | null = (id) => id) =>
   readParentProject({ timeline: timeline as ProjectTimeline }, mediaId)
 
 const clip = (fields: Record<string, unknown> = {}) => ({
@@ -244,26 +244,62 @@ describe('a project a parent hands the editor', () => {
     expect(left).toBe(2)
   })
 
-  it('reads every media id through the open project, wherever it is named, and keeps one whose file did not arrive', () => {
+  it('reads every media id through the open project, and keeps aside one the project has no file for', () => {
     const arrived = new Map([['m1', 'new-m1']])
+    const timeline0 = {
+      tracks: [],
+      items: [
+        clip({ captionSource: { type: 'transcript', clipId: 'clip', mediaId: 'm1' } }),
+        clip({ id: 'gone-1', mediaId: 'gone' }),
+      ],
+      compositions: [
+        { id: 'seq', name: 'S', items: [clip({ id: 'inner', mediaId: 'gone' })], tracks: [] },
+      ],
+    }
+    const { timeline } = read(timeline0, (id) => arrived.get(id) ?? null)
+    const [first, second] = timeline!.items as Array<Record<string, unknown>>
+    expect(first!.mediaId).toBe('new-m1')
+    expect((first!.captionSource as { mediaId: string }).mediaId).toBe('new-m1')
+    expect(first).not.toHaveProperty('missingMediaId')
+    // The project has no file for "gone": a new live id no file has, the saved id kept beside it.
+    expect(second!.mediaId).not.toBe('gone')
+    expect(second!.missingMediaId).toBe('gone')
+    const inner = timeline!.compositions![0]!.items[0] as Record<string, unknown>
+    expect(inner).toMatchObject({ mediaId: second!.mediaId, missingMediaId: 'gone' })
+
+    // Opened again once the file arrives, the kept id is read first.
+    arrived.set('gone', 'new-gone')
+    const again = read(timeline, (id) => arrived.get(id) ?? null).timeline!
+    expect(again.items[1]).toMatchObject({ mediaId: 'new-gone' })
+    expect(again.items[1]).not.toHaveProperty('missingMediaId')
+  })
+
+  it('never reads another project’s media id as a live media id, wherever it is named', () => {
+    const victim = 'other-project-file'
     const { timeline } = read(
       {
         tracks: [],
         items: [
-          clip({ captionSource: { type: 'transcript', clipId: 'clip', mediaId: 'm1' } }),
-          clip({ id: 'gone-1', mediaId: 'gone' }),
+          clip({
+            mediaId: victim,
+            transcriptCaptions: {
+              type: 'transcript',
+              mediaId: victim,
+              enabled: true,
+              updatedAt: 1,
+            },
+          }),
+          clip({ id: 'c2', missingMediaId: victim, mediaId: victim }),
         ],
         compositions: [
-          { id: 'seq', name: 'S', items: [clip({ id: 'inner', mediaId: 'gone' })], tracks: [] },
+          { id: 'seq', name: 'S', items: [clip({ id: 'inner', mediaId: victim })], tracks: [] },
         ],
       },
-      (id) => arrived.get(id) ?? id,
+      () => null,
     )
-    const [first, second] = timeline!.items
-    expect(first!.mediaId).toBe('new-m1')
-    expect((first as { captionSource?: { mediaId: string } }).captionSource!.mediaId).toBe('new-m1')
-    expect(second!.mediaId).toBe('gone')
-    expect(timeline!.compositions![0]!.items[0]!.mediaId).toBe('gone')
+    const live = JSON.stringify(timeline).match(/"mediaId":"[^"]*"/g) ?? []
+    expect(live.length).toBeGreaterThan(0)
+    expect(live.filter((entry) => entry.includes(victim))).toEqual([])
   })
 
   it('keeps an empty id as the editor writes it for none, and leaves nothing out for it', () => {

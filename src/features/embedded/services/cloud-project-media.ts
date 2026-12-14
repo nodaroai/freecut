@@ -205,8 +205,8 @@ export async function importMedia(
 /**
  * A saved project's timeline and settings as the open takes them
  * (`project-values.ts`): each saved media id reads as the media it was
- * imported as. One whose file did not arrive keeps its saved id, so the
- * project still names it when it is saved again, and is added to `missing`.
+ * imported as. One whose file did not arrive is added to `missing` and kept
+ * aside, so the project still names it when it is saved again.
  */
 export function readOpenedProject(
   saved: { timeline?: Project['timeline']; metadata?: Project['metadata'] },
@@ -217,6 +217,6 @@ export function readOpenedProject(
     const arrived = imported.get(id)
     if (arrived) return arrived
     missing.add(id)
-    return id
+    return null
   })
 }

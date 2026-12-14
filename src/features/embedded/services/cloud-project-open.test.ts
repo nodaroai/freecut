@@ -407,8 +407,9 @@ describe('NODARO_OPEN_PROJECT', () => {
     expect(opened()).toMatchObject({ requestId: 'o2', ok: true, missing: ['m2'], revision: 0 })
     const [arrived, notArrived] = written().timeline.items.map((item) => item.mediaId)
     expect(arrived).toBe('new-m1.mp4')
-    // A clip whose file did not arrive keeps its saved id, so a later save still names it.
-    expect(notArrived).toBe('m2')
+    // A clip whose file did not arrive keeps its saved id aside, so a later save still names it.
+    expect(notArrived).not.toBe('m2')
+    expect(written().timeline.items[1]).toMatchObject({ missingMediaId: 'm2' })
     expect(refsByMediaId()).toEqual({ 'new-m1.mp4': 'ref-m1' })
   })
 
@@ -437,7 +438,11 @@ describe('NODARO_OPEN_PROJECT', () => {
     expect(opened()).toMatchObject({ ok: true, missing: ['m1', 'm2', 'm9'] })
     const ids = written().timeline.items.map((item) => item.mediaId)
     expect(ids[2]).toBe('new-m3.mp4')
-    expect(ids).toEqual(['m1', 'm2', 'new-m3.mp4', 'm9'])
+    expect(ids[2]).toBe('new-m3.mp4')
+    expect(
+      written().timeline.items.map((item) => (item as { missingMediaId?: string }).missingMediaId),
+    ).toEqual(['m1', 'm2', undefined, 'm9'])
+    expect(ids.filter((id) => ['m1', 'm2', 'm9'].includes(String(id)))).toEqual([])
   })
 
   it('fetches four media at a time', async () => {
@@ -623,7 +628,7 @@ describe('NODARO_OPEN_PROJECT', () => {
     expect(written().timeline.items[1]).not.toHaveProperty('fillColor')
   })
 
-  it('keeps a missing file’s media id everywhere, so saving it again still names it, and plays it once it arrives', async () => {
+  it('keeps a missing file’s saved id everywhere, so saving it again still names it, and plays it once it arrives', async () => {
     const projectJson = savedProject({
       items: [
         {
@@ -646,13 +651,18 @@ describe('NODARO_OPEN_PROJECT', () => {
     )
     await open({ requestId: 'k1', projectJson, media: [media('m1')] })
     expect(opened()).toMatchObject({ ok: true, missing: ['m1'] })
-    const saved = JSON.stringify(written().timeline)
-    expect(saved.match(/"m1"/g)).toHaveLength(4)
+    const first = written().timeline
+    // Every place names the file by its saved id, and no live media id is it.
+    expect(JSON.stringify(first).match(/"missingMediaId":"m1"/g)).toHaveLength(4)
+    expect(JSON.stringify(first)).not.toMatch(/"mediaId":"m1"/)
 
+    // The project as saved after that open, opened again with the file there: it plays.
     vi.stubGlobal('fetch', okFetch())
-    await open({ requestId: 'k2', projectJson, media: [media('m1')] })
+    await open({ requestId: 'k2', projectJson: savedProject(first as never), media: [media('m1')] })
     expect(opened()).toMatchObject({ ok: true, missing: [] })
-    expect(written().timeline.items[0]!.mediaId).toBe('new-m1.mp4')
+    const second = written().timeline
+    expect(second.items[0]!.mediaId).toBe('new-m1.mp4')
+    expect(JSON.stringify(second)).not.toMatch(/missingMediaId/)
   })
 
   it('points the captions and subtitles of an item at the imported media too', async () => {
@@ -673,7 +683,8 @@ describe('NODARO_OPEN_PROJECT', () => {
     const [video, subtitle, imported] = written().timeline.items
     expect(video!.transcriptCaptions).toMatchObject({ mediaId: 'new-m1.mp4', enabled: true })
     expect(subtitle!.source).toMatchObject({ type: 'transcript', clipId: 'i1' })
-    expect((subtitle!.source as { mediaId: string }).mediaId).toBe('m2')
+    expect(subtitle!.source).toMatchObject({ missingMediaId: 'm2' })
+    expect((subtitle!.source as { mediaId: string }).mediaId).not.toBe('m2')
     expect(imported!.source).toEqual({ type: 'subtitle-import', fileName: 'a.srt' })
     expect(opened()).toMatchObject({ ok: true, missing: ['m2'] })
   })
@@ -1087,7 +1098,11 @@ describe('NODARO_OPEN_PROJECT', () => {
 
       expect(opened()).toMatchObject({ ok: true, missing: ['m1', 'm2'] })
       expect(fetch).not.toHaveBeenCalled()
-      expect(written().timeline.items.map((item) => item.mediaId)).toEqual(['m1', 'm2'])
+      expect(
+        written().timeline.items.map(
+          (item) => (item as { missingMediaId?: string }).missingMediaId,
+        ),
+      ).toEqual(['m1', 'm2'])
     })
   })
 

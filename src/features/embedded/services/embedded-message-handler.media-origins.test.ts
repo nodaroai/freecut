@@ -205,8 +205,37 @@ describe('NODARO_LOAD_VIDEO restores a saved project with no saved sources', () 
     }
     expect(timeline.items[0]).toMatchObject({ id: 'clip', isReversed: true })
     expect(timeline.items[0]!.mediaId).toMatch(/^media-/)
-    // A file the main timeline never named keeps its saved id.
-    expect(timeline.compositions[0]!.items[0]!.mediaId).toBe('other-media')
+    // A file the main timeline never named is kept aside: no live media id is it.
+    expect(timeline.compositions[0]!.items[0]).toMatchObject({ missingMediaId: 'other-media' })
+    expect(JSON.stringify(timeline)).not.toMatch(/"mediaId":"other-media"/)
     expect(timeline.items[2]).toMatchObject({ id: 'title', type: 'text', text: 'Hi' })
+  })
+})
+
+describe('NODARO_LOAD_VIDEO and a file an earlier open kept aside', () => {
+  it('reads the kept id first, so the clip plays the loaded video', async () => {
+    const projectJson = JSON.stringify({
+      project: {
+        id: 'saved',
+        name: 'Saved',
+        schemaVersion: 15,
+        metadata: { width: 1920, height: 1080, fps: 30 },
+        timeline: {
+          tracks: [],
+          items: [
+            { id: 'clip', type: 'video', mediaId: 'live-from-before', missingMediaId: 'old-media' },
+          ],
+        },
+      },
+    })
+    openEditor.mockReset()
+    useEmbeddedStore.setState({ isImporting: false })
+    send('NODARO_LOAD_VIDEO', { videoBuffer: new ArrayBuffer(8), projectJson })
+    await vi.waitFor(() => expect(openEditor).toHaveBeenCalledOnce())
+    const timeline = vi.mocked(updateProject).mock.calls.at(-1)![1].timeline as {
+      items: Array<Record<string, unknown>>
+    }
+    expect(timeline.items[0]!.mediaId).toMatch(/^media-/)
+    expect(timeline.items[0]).not.toHaveProperty('missingMediaId')
   })
 })

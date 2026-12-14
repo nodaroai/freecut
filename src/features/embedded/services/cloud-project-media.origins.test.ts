@@ -146,8 +146,9 @@ describe('a saved project’s items', () => {
     }
     const [arrived, notArrived, noMedia, title] = remapped.items.map((item) => item.mediaId)
     expect(arrived).toBe('new-m1')
-    expect(notArrived).toBe('gone')
-    // A file that did not arrive keeps its saved id wherever it is named.
+    expect(notArrived).not.toBe('gone')
+    expect(remapped.items[1]).toMatchObject({ missingMediaId: 'gone' })
+    // A file that did not arrive keeps its saved id aside wherever it is named, under one live id.
     expect(remapped.compositions![0]!.items[0]!.mediaId).toBe(notArrived)
     expect([noMedia, title]).toEqual([undefined, undefined])
     // A reversed clip stays reversed; the editor reverses it itself.

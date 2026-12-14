@@ -540,6 +540,36 @@ describe('reversing a clip from an operation', () => {
   })
 })
 
+describe('a missing file’s saved id', () => {
+  it('stays in the project through the editor’s own save', async () => {
+    await hydrateTimelineStoresFromProject({
+      id: 'opened',
+      name: 'Opened',
+      createdAt: 0,
+      updatedAt: 0,
+      duration: 2,
+      metadata: { width: 1920, height: 1080, fps: 30 },
+      timeline: {
+        tracks: [track('v1', 'video', 0)],
+        items: [
+          {
+            id: 'kept',
+            type: 'video',
+            trackId: 'v1',
+            from: 0,
+            durationInFrames: 60,
+            label: 'x.mp4',
+            src: '',
+            mediaId: 'fresh-live-id',
+            missingMediaId: 'saved-id',
+          },
+        ],
+      },
+    } as never)
+    expect(JSON.stringify(buildTimelineFromStores())).toContain('"missingMediaId":"saved-id"')
+  })
+})
+
 describe('a project saved with clips that have only a src', () => {
   it('still opens, plays them, and they can still be edited', async () => {
     // Opened from the person's own storage, as the editor loads any project.

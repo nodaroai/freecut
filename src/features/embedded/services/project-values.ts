@@ -6,11 +6,13 @@
  * and effects. Media come only from Media, every value keeps its field's
  * shape, and a part that breaks the rule is left out while the project still
  * opens: a field is removed, and an entry whose own id breaks the rule is
- * removed whole. Every media id is read through `mediaId`.
+ * removed whole. Every media id is read through `mediaId`: one the open
+ * project has no file for is kept aside for the next open, never resolved.
  */
 import {
   ITEM_TEXT,
   OPS_WALK_LIMITS,
+  SAVED_MEDIA_ID_FIELD,
   isColour,
   atPath,
   entryShape,
@@ -48,16 +50,59 @@ const DATA_PATHS: readonly FieldPattern[] = itemPatterns([
   ['effects', '*', 'effect', 'params', 'lutData'],
 ])
 
+/**
+ * What a saved media id reads as in the open project: the id of the project's
+ * own file, or null when the project has no file for it.
+ */
+export type MediaIdReading = (saved: string) => string | null
+
 /** What reading a project left out, and where its texts and data sit. */
 interface Reading {
   left: number
-  readonly mediaId: (saved: string) => string
+  readonly mediaId: MediaIdReading
   readonly text: readonly FieldPattern[]
   readonly data: readonly FieldPattern[]
+  /** The live id given to each saved id the project has no file for. */
+  readonly unowned: Map<string, string>
 }
 
 const LEFT_OUT = Symbol('left out')
 type Read = unknown
+
+/**
+ * The field that keeps the saved id of a file the open project does not have.
+ * It is written back on save, so the project still names the file, and it is
+ * read only here, by the next open: no resolver reads it.
+ */
+const SAVED_MEDIA_ID = SAVED_MEDIA_ID_FIELD
+
+const isIdString = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  value !== '' &&
+  valueProblem(value, { shape: 'id', onScreenText: false, inlineData: false }) === null
+
+/**
+ * The live media id of an object that names one, and the saved id it keeps
+ * when the open project has no file for it. A saved id kept by an earlier
+ * open is read first. A live id is always the project's own file, or a new
+ * id no file has: a media id is never read as another project's file.
+ */
+function mediaIdsOf(value: Record<string, unknown>, reading: Reading) {
+  const saved = isIdString(value[SAVED_MEDIA_ID])
+    ? value[SAVED_MEDIA_ID]
+    : isIdString(value.mediaId)
+      ? value.mediaId
+      : undefined
+  if (saved === undefined) return null
+  const owned = reading.mediaId(saved)
+  if (owned !== null) return { live: owned, saved: undefined }
+  let live = reading.unowned.get(saved)
+  if (!live) {
+    live = crypto.randomUUID()
+    reading.unowned.set(saved, live)
+  }
+  return { live, saved }
+}
 
 function readObject(
   value: Record<string, unknown>,
@@ -66,20 +111,16 @@ function readObject(
   reading: Reading,
 ): Read {
   const recordShape = path.length > 0 ? shapeOfRecord(String(path.at(-1))) : null
+  const media = mediaIdsOf(value, reading)
   const kept: Record<string, unknown> = {}
   for (const [key, inner] of Object.entries(value)) {
     if (keyProblem(key)) {
       reading.left += 1
       continue
     }
+    if (media && key === SAVED_MEDIA_ID) continue
     const shape = recordShape ?? shapeOfKey(key)
-    // A media id is read through the open project only once it holds the id shape.
-    const named =
-      key === 'mediaId' &&
-      typeof inner === 'string' &&
-      valueProblem(inner, { shape, onScreenText: false, inlineData: false }) === null
-        ? reading.mediaId(inner)
-        : inner
+    const named = media && key === 'mediaId' ? media.live : inner
     const read = readValue(named, [...path, key], shape, depth + 1, reading)
     if (read === LEFT_OUT) {
       // An entry is known by its id: one whose id breaks the rule is left out whole.
@@ -88,6 +129,10 @@ function readObject(
       continue
     }
     kept[key] = read
+  }
+  if (media?.saved !== undefined) {
+    kept.mediaId = media.live
+    kept[SAVED_MEDIA_ID] = media.saved
   }
   return kept
 }
@@ -197,9 +242,15 @@ export interface ReadProject {
  */
 export function readParentProject(
   project: { timeline?: ProjectTimeline; metadata?: Project['metadata'] },
-  mediaId: (saved: string) => string,
+  mediaId: MediaIdReading,
 ): ReadProject {
-  const reading: Reading = { left: 0, mediaId, text: TEXT_PATHS, data: DATA_PATHS }
+  const reading: Reading = {
+    left: 0,
+    mediaId,
+    text: TEXT_PATHS,
+    data: DATA_PATHS,
+    unowned: new Map(),
+  }
   const timeline =
     project.timeline === undefined ? LEFT_OUT : readValue(project.timeline, [], null, 0, reading)
   const settings: Reading = { ...reading, left: 0, text: [], data: [] }

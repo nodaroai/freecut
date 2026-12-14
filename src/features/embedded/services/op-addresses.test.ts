@@ -595,3 +595,14 @@ describe('id fields', () => {
     expect(codeOf({ op: 'setTransformParent', id: 'a', parentItemId: null })).toBeNull()
   })
 })
+
+describe('the saved id a project keeps for a missing file', () => {
+  it('is never set by an operation', () => {
+    expect(codeOf({ op: 'updateItem', id: 'a', updates: { missingMediaId: 'm1' } })).toBe(
+      'source_field',
+    )
+    expect(
+      codeOf({ op: 'addItem', item: { type: 'video', mediaId: 'm1', missingMediaId: 'm2' } }),
+    ).toBe('source_field')
+  })
+})
