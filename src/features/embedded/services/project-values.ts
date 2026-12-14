@@ -6,8 +6,7 @@
  * and effects. Media come only from Media, every value keeps its field's
  * shape, and a part that breaks the rule is left out while the project still
  * opens: a field is removed, and an entry whose own id breaks the rule is
- * removed whole. Every media id is read through `mediaId`, so a clip whose
- * file did not come in shows as missing and never reads another project's.
+ * removed whole. Every media id is read through `mediaId`.
  */
 import {
   ITEM_TEXT,
@@ -100,6 +99,8 @@ function readValue(
   depth: number,
   reading: Reading,
 ): Read {
+  // An empty id is the editor's own "none".
+  if (value === '' && (shape === 'id' || shape === 'lottie-id')) return value
   if (typeof value === 'string') {
     const place = {
       shape,
@@ -216,22 +217,6 @@ export function readParentProject(
       settings.left +
       absent(timeline, project.timeline) +
       absent(metadata, project.metadata),
-  }
-}
-
-/**
- * A media id for each saved one whose file did not come in: new, so it reads
- * no file in this browser and the clip shows as missing.
- */
-export function missingMediaIds(): (saved: string) => string {
-  const named = new Map<string, string>()
-  return (saved) => {
-    let id = named.get(saved)
-    if (!id) {
-      id = crypto.randomUUID()
-      named.set(saved, id)
-    }
-    return id
   }
 }
 

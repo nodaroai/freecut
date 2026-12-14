@@ -23,7 +23,7 @@ import {
   type SettleImportedRef,
 } from './imported-refs'
 import { isFetchableMedia, takeMediaOrigins } from './media-origins'
-import { missingMediaIds, noticePartsLeftOut, readParentProject } from './project-values'
+import { noticePartsLeftOut, readParentProject } from './project-values'
 import {
   handleGetProject,
   startProjectChangeAnnouncements,
@@ -211,15 +211,14 @@ async function probeInputMetadata(blob: Blob, fileName: string) {
 
 // A saved timeline as the load takes it (project-values.ts): every media id a
 // clip of the main timeline named reads as the newly imported media; any other
-// reads as a new id, so its clips show as missing.
+// keeps its saved id.
 function readLoadedTimeline(savedTimeline: ProjectTimeline, mediaId: string) {
   const primaryIds = new Set<string>()
   for (const item of savedTimeline.items ?? []) {
     if (typeof item.mediaId === 'string' && item.mediaId) primaryIds.add(item.mediaId)
   }
-  const missingId = missingMediaIds()
   const read = readParentProject({ timeline: savedTimeline }, (id) =>
-    primaryIds.has(id) ? mediaId : missingId(id),
+    primaryIds.has(id) ? mediaId : id,
   )
   return { timeline: read.timeline, left: read.left, remappedCount: primaryIds.size }
 }

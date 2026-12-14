@@ -205,10 +205,8 @@ describe('NODARO_LOAD_VIDEO restores a saved project with no saved sources', () 
     }
     expect(timeline.items[0]).toMatchObject({ id: 'clip', isReversed: true })
     expect(timeline.items[0]!.mediaId).toMatch(/^media-/)
-    // A file the main timeline never named reads as a new id: its clip shows as missing.
-    const inner = timeline.compositions[0]!.items[0]!.mediaId
-    expect(inner).not.toBe('other-media')
-    expect(inner).not.toBe(timeline.items[0]!.mediaId)
+    // A file the main timeline never named keeps its saved id.
+    expect(timeline.compositions[0]!.items[0]!.mediaId).toBe('other-media')
     expect(timeline.items[2]).toMatchObject({ id: 'title', type: 'text', text: 'Hi' })
   })
 })

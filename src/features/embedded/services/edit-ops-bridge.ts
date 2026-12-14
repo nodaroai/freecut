@@ -37,6 +37,8 @@ export type EditOp = Record<string, unknown> & { op: string }
 export interface EditOpEngine {
   prepare(op: EditOp): Promise<EditOp>
   apply(op: EditOp): unknown
+  /** Called once before a batch's operations are prepared. */
+  startBatch?(): void
   /** One line per operation it runs, for NODARO_GET_TIMELINE { withOperations: true }. */
   readonly catalog?: readonly OperationEntry[]
 }
@@ -186,6 +188,7 @@ async function applyRequest(
   checkRevision(fields.expectRevision)
   const tab = openTab()
   const loaded = await getEngine()
+  loaded.startBatch?.()
   const prepared: EditOp[] = []
   for (const [index, op] of ops.entries()) {
     try {

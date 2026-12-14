@@ -45,6 +45,7 @@ import {
   prepareAddItem,
   prepareUpdateItem,
 } from './embedded-ops/item-sources'
+import { startMediaBatch } from './embedded-ops/media-prep'
 import { applyFitItem, applyPlaceMedia, preparePlaceMedia } from './embedded-ops/place-media'
 import { applyRemoveItems } from './embedded-ops/remove-items'
 import { applyReplaceMedia, prepareReplaceMedia } from './embedded-ops/replace-media'
@@ -116,6 +117,7 @@ function applyHeadless(op: EditOp): unknown {
 }
 
 export const embeddedEditOpEngine: EditOpEngine = {
+  startBatch: startMediaBatch,
   prepare: async (op) => {
     assertNoAddresses(op)
     const prepare = operationFor(op)?.prepare

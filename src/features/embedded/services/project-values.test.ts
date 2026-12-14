@@ -5,7 +5,7 @@ const toast = vi.hoisted(() => ({ warning: vi.fn() }))
 vi.mock('sonner', () => ({ toast }))
 
 import type { ProjectTimeline } from '@/types/project'
-import { missingMediaIds, noticePartsLeftOut, readParentProject } from './project-values'
+import { noticePartsLeftOut, readParentProject } from './project-values'
 
 const ADDRESS = 'https://elsewhere.example/p.png'
 
@@ -244,8 +244,7 @@ describe('a project a parent hands the editor', () => {
     expect(left).toBe(2)
   })
 
-  it('reads every media id through the open project, wherever it is named', () => {
-    const missing = missingMediaIds()
+  it('reads every media id through the open project, wherever it is named, and keeps one whose file did not arrive', () => {
     const arrived = new Map([['m1', 'new-m1']])
     const { timeline } = read(
       {
@@ -258,16 +257,48 @@ describe('a project a parent hands the editor', () => {
           { id: 'seq', name: 'S', items: [clip({ id: 'inner', mediaId: 'gone' })], tracks: [] },
         ],
       },
-      (id) => arrived.get(id) ?? missing(id),
+      (id) => arrived.get(id) ?? id,
     )
     const [first, second] = timeline!.items
     expect(first!.mediaId).toBe('new-m1')
     expect((first as { captionSource?: { mediaId: string } }).captionSource!.mediaId).toBe('new-m1')
-    expect(second!.mediaId).not.toBe('gone')
-    expect(timeline!.compositions![0]!.items[0]!.mediaId).toBe(second!.mediaId)
+    expect(second!.mediaId).toBe('gone')
+    expect(timeline!.compositions![0]!.items[0]!.mediaId).toBe('gone')
   })
 
-  it.each([[['m1']], [{ id: 'm1' }], [7], ['']])(
+  it('keeps an empty id as the editor writes it for none, and leaves nothing out for it', () => {
+    const { timeline, left } = read({
+      tracks: [],
+      items: [
+        {
+          id: 'cap',
+          type: 'text',
+          trackId: 'v1',
+          from: 0,
+          durationInFrames: 30,
+          label: 'Caption',
+          text: 'Hi',
+          color: '#fff',
+          mediaId: '',
+          captionSource: {
+            type: 'subtitle-import',
+            clipId: '',
+            mediaId: '',
+            fileName: 'a.srt',
+            format: 'srt',
+            importedAt: 1,
+          },
+        },
+      ],
+    })
+    expect(left).toBe(0)
+    expect(timeline!.items[0]).toMatchObject({
+      mediaId: '',
+      captionSource: { clipId: '', mediaId: '' },
+    })
+  })
+
+  it.each([[['m1']], [{ id: 'm1' }], [7], ['a b']])(
     'leaves out an id field that does not hold an id (case %#)',
     (value) => {
       const seen: string[] = []

@@ -543,8 +543,9 @@ describe('reserved names', () => {
 })
 
 describe('names and a lottie’s own ids', () => {
-  it('lets a sequence’s name say anything, as on-screen text', () => {
+  it('lets a sequence’s or a track’s name say anything, as on-screen text', () => {
     expect(codeOf({ op: 'createSequence', name: 'Intro:Setup // Live', pieces: [] })).toBeNull()
+    expect(codeOf({ op: 'addTrack', kind: 'video', name: 'Live//Studio' })).toBeNull()
   })
 
   it('lets a lottie name its themes and animations as its file does', () => {

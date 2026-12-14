@@ -45,10 +45,33 @@ export function preparedData<T>(opName: string) {
  */
 export async function readMediaMetadata(mediaId: string): Promise<MediaMetadata> {
   const projectId = useProjectStore.getState().currentProject?.id
-  const projectMedia = projectId ? await mediaLibraryService.getMediaForProject(projectId) : []
-  const media = projectMedia.find((entry) => entry.id === mediaId)
+  if (!projectId) throw new Error(`Media ${mediaId} is not in Media`)
+  const media =
+    (await projectMediaList(projectId, false)).find((entry) => entry.id === mediaId) ??
+    // A file imported since the list was read: read it again once.
+    (await projectMediaList(projectId, true)).find((entry) => entry.id === mediaId)
   if (!media) throw new Error(`Media ${mediaId} is not in Media`)
   return media
+}
+
+/** The open project's Media, read once a batch and again when an operation names a file it lacks. */
+let projectMedia: { projectId: string; list: Promise<MediaMetadata[]> } | null = null
+
+/** A new batch reads the open project's Media afresh. */
+export function startMediaBatch(): void {
+  projectMedia = null
+}
+
+function projectMediaList(projectId: string, fresh: boolean): Promise<MediaMetadata[]> {
+  if (fresh || projectMedia?.projectId !== projectId) {
+    const list = mediaLibraryService.getMediaForProject(projectId)
+    projectMedia = { projectId, list }
+    // A failed read is not kept for the next operation.
+    list.catch(() => {
+      if (projectMedia?.list === list) projectMedia = null
+    })
+  }
+  return projectMedia!.list
 }
 
 /** One media file from storage, with a URL the editor can play it from. */

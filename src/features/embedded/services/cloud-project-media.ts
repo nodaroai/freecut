@@ -2,7 +2,7 @@ import { createLogger } from '@/shared/logging/logger'
 import type { Project } from '@/types/project'
 import { mediaLibraryService } from '../deps/media-library-contract'
 import { isFetchableMedia } from './media-origins'
-import { missingMediaIds, readParentProject } from './project-values'
+import { readParentProject } from './project-values'
 
 const log = createLogger('embedded-cloud-project-media')
 
@@ -205,19 +205,18 @@ export async function importMedia(
 /**
  * A saved project's timeline and settings as the open takes them
  * (`project-values.ts`): each saved media id reads as the media it was
- * imported as; one whose file did not arrive is added to `missing` and reads
- * as a new id, so its clips show as missing.
+ * imported as. One whose file did not arrive keeps its saved id, so the
+ * project still names it when it is saved again, and is added to `missing`.
  */
 export function readOpenedProject(
   saved: { timeline?: Project['timeline']; metadata?: Project['metadata'] },
   imported: ReadonlyMap<string, string>,
   missing: Set<string>,
 ) {
-  const missingId = missingMediaIds()
   return readParentProject(saved, (id) => {
     const arrived = imported.get(id)
     if (arrived) return arrived
     missing.add(id)
-    return missingId(id)
+    return id
   })
 }

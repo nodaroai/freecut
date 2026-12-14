@@ -207,6 +207,7 @@ const ON_SCREEN_TEXT_PATHS: Readonly<Record<string, readonly FieldPattern[]>> = 
   placeMedia: [['label']],
   placeAudio: [['label']],
   createSequence: [['name']],
+  addTrack: [['name']],
 }
 
 /** Where a LUT effect's colour table sits, as base64 text, by operation. */

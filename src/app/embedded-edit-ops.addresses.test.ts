@@ -467,6 +467,27 @@ describe('the open project’s Media', () => {
   })
 })
 
+describe('reading the open project’s Media', () => {
+  it('happens once a batch, and again only for a file the batch has not seen', async () => {
+    const read = vi.mocked(mediaLibraryService.getMediaForProject)
+    read.mockClear()
+    const reply = await send([
+      { op: 'placeMedia', mediaId: 'lib-img', from: 600 },
+      { op: 'placeMedia', mediaId: 'lib-vid', from: 700 },
+      { op: 'placeMedia', mediaId: 'lib-aud', from: 0 },
+    ])
+    expect(reply.ok).toBe(true)
+    expect(read).toHaveBeenCalledTimes(1)
+
+    await send([{ op: 'placeMedia', mediaId: 'lib-img', from: 800 }])
+    expect(read).toHaveBeenCalledTimes(2)
+
+    // A file the list does not hold is looked for once more before it is refused.
+    await send([{ op: 'placeMedia', mediaId: 'other-project-vid', from: 900 }])
+    expect(read).toHaveBeenCalledTimes(4)
+  })
+})
+
 describe('reversing a clip from an operation', () => {
   const prepared = {
     isReversed: true,

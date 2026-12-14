@@ -727,6 +727,29 @@ describe('caption-items', () => {
     expect(segment?.linkedGroupId).toBe('pair-1')
   })
 
+  it('reads caption items with no clip as none, never failing', () => {
+    const caption = {
+      id: 'cap',
+      type: 'text',
+      trackId: 't',
+      from: 0,
+      durationInFrames: 30,
+      label: 'Caption',
+      text: 'Hi',
+      color: '#fff',
+      mediaId: '',
+      captionSource: {
+        type: 'subtitle-import',
+        mediaId: '',
+        fileName: 'a.srt',
+        format: 'srt',
+        importedAt: 1,
+      },
+    } as never
+    expect(findGeneratedCaptionItemsForClip([caption], 'clip')).toEqual([])
+    expect(() => consolidateCaptionTextItemsToSegments([caption] as never, 30)).not.toThrow()
+  })
+
   it('takes only a caption style’s own fields from a style', () => {
     const clip: VideoItem = {
       id: 'video-styled',

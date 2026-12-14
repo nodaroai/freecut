@@ -446,8 +446,8 @@ function isGeneratedCaptionTextItem(
       item.captionSource?.type === 'ai-captions' ||
       item.captionSource?.type === 'subtitle-import' ||
       item.captionSource?.type === 'embedded-subtitles') &&
-    item.captionSource.clipId.length > 0 &&
-    item.captionSource.mediaId.length > 0
+    (item.captionSource.clipId ?? '').length > 0 &&
+    (item.captionSource.mediaId ?? '').length > 0
   )
 }
 
@@ -470,7 +470,7 @@ function isGeneratedCaptionSegmentItem(
   if (item.type !== 'subtitle') return false
   const source = item.source
   if (source.type !== 'transcript' && source.type !== 'embedded-subtitles') return false
-  return source.clipId.length > 0 && source.mediaId.length > 0
+  return (source.clipId ?? '').length > 0 && (source.mediaId ?? '').length > 0
 }
 
 export function findGeneratedCaptionItemsForClip(
@@ -1125,7 +1125,7 @@ export function consolidateCaptionTextItemsToSegments(
 
   const byClip = new Map<string, Array<TextItem & { captionSource: GeneratedCaptionSource }>>()
   for (const item of captionItems) {
-    const clipId = item.captionSource.clipId
+    const clipId = item.captionSource.clipId ?? ''
     if (clipId.length === 0) continue
     const list = byClip.get(clipId) ?? []
     list.push(item)
