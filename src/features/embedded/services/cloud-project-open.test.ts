@@ -355,7 +355,9 @@ describe('NODARO_OPEN_PROJECT', () => {
       undefined,
       undefined,
     ])
-    expect(timeline.items[0]).toMatchObject({ src: undefined, thumbnailUrl: undefined })
+    // The item plays its file from Media: no saved source comes with it.
+    expect(timeline.items[0]).not.toHaveProperty('src')
+    expect(timeline.items[0]).not.toHaveProperty('thumbnailUrl')
     expect((timeline.items[2]!.captionSource as { mediaId: string }).mediaId).toBe('new-m1.mp4')
     expect(timeline.compositions![0]!.items[0]!.mediaId).toBe('new-m2.mp4')
     // Everything else the file carries comes back: settings, markers, sequences, keyframes.

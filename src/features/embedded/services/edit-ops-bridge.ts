@@ -5,6 +5,7 @@ import {
   useTimelineCommandStore,
 } from '../deps/timeline-contract'
 import { mediaIdForRef } from './imported-refs'
+import { fieldOf, opsAddressMessage, opsAddressProblem } from './op-addresses'
 import { waitUntilEditable } from './edit-readiness'
 import {
   checkCommitBy,
@@ -318,6 +319,10 @@ function readBatchFields(payload: Record<string, unknown>): BatchFields | string
  *   is also answered the `revision` the timeline is at after it, and when it
  *   applied nothing: `revision`, `timeline`, and `reason` 'revision_changed',
  *   or 'op_failed' with the `failedIndex` of the operation that failed.
+ * - Every operation is read whole first (`op-addresses.ts`): a batch with a
+ *   source field or an address anywhere in it is refused before anything is
+ *   prepared, with `error.code`, `error.field` and the operation's `index`
+ *   (reason 'op_failed').
  * - `commitBy` (epoch ms, Date.now() clock; a finite number above 0, else
  *   refused): no batch starts at or after it. It is checked on receipt, when
  *   the request leaves the queue, while it waits for a drag to end (that wait
@@ -336,10 +341,15 @@ export function handleApplyOps(event: MessageEvent): Promise<void> {
   const extended = nonEmpty(payload.batchId)
   // Only a request that sent commitBy can be too late, so that reason is always named.
   const named = (reason?: FailureReason) => (reason === 'too_late' ? { reason } : {})
-  const refuse = (message: string, index?: number, reason?: FailureReason) =>
+  const refuse = (
+    message: string,
+    index?: number,
+    reason?: FailureReason,
+    detail: Record<string, unknown> = {},
+  ) =>
     reply('FREECUT_OPS_RESULT', {
       ok: false,
-      error: { message, ...(index === undefined ? {} : { index }) },
+      error: { message, ...(index === undefined ? {} : { index }), ...detail },
       ...(extended ? batchFailure(reason, index) : named(reason)),
     })
 
@@ -358,6 +368,15 @@ export function handleApplyOps(event: MessageEvent): Promise<void> {
   const invalid = firstInvalid(ops)
   if (invalid >= 0) {
     refuse('Every operation needs an op name', invalid, 'op_failed')
+    return Promise.resolve()
+  }
+  // Read whole before anything is prepared or applied: media come only from Media.
+  const address = opsAddressProblem(ops)
+  if (address) {
+    refuse(opsAddressMessage(address), address.index, 'op_failed', {
+      code: address.code,
+      field: fieldOf(address.path),
+    })
     return Promise.resolve()
   }
   const fields = readBatchFields(payload)

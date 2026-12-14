@@ -1,6 +1,8 @@
 import { createLogger } from '@/shared/logging/logger'
 import type { ProjectTimeline } from '@/types/project'
 import { mediaLibraryService } from '../deps/media-library-contract'
+import { isFetchableMedia } from './media-origins'
+import { withoutSavedSources } from './saved-sources'
 
 const log = createLogger('embedded-cloud-project-media')
 
@@ -36,22 +38,6 @@ export function readMedia(media: unknown): { entries: OpenMedia[]; malformed: st
     else malformed.push(fields.mediaId)
   }
   return { entries, malformed }
-}
-
-/** An address the editor fetches: https, or, in a development build, plain http on this machine. */
-function fetchable(address: string): boolean {
-  let url: URL
-  try {
-    url = new URL(address)
-  } catch {
-    return false
-  }
-  if (url.protocol === 'https:') return true
-  return (
-    import.meta.env.DEV &&
-    url.protocol === 'http:' &&
-    ['localhost', '127.0.0.1'].includes(url.hostname)
-  )
 }
 
 /**
@@ -115,7 +101,7 @@ export function isStorageFull(error: unknown): boolean {
  * refused, or when `signal` aborts.
  */
 async function fetchFile(entry: OpenMedia, signal: AbortSignal): Promise<Blob> {
-  if (!fetchable(entry.url)) throw new Error('Not an address the editor fetches')
+  if (!isFetchableMedia(entry.url)) throw new Error('Not an address the editor fetches')
   signal.throwIfAborted()
   const controller = new AbortController()
   const aborted = new Promise<never>((_, reject) => {
@@ -221,8 +207,9 @@ type TimelineItem = ProjectTimeline['items'][number]
 const MEDIA_SOURCE_FIELDS = ['captionSource', 'transcriptCaptions', 'source'] as const
 
 /**
- * Points each item at its imported media. An item whose media did not arrive
- * keeps its saved id, and that id is added to `missing`.
+ * Points each item at its imported media. No saved source survives
+ * (`withoutSavedSources`): an item plays its file from Media. An item whose
+ * media did not arrive keeps its saved id, and that id is added to `missing`.
  */
 function remapItems(
   items: readonly TimelineItem[] | undefined,
@@ -230,10 +217,10 @@ function remapItems(
   missing: Set<string>,
 ): TimelineItem[] {
   return (items ?? []).map((item) => {
-    let next: Record<string, unknown> = item
+    let next: Record<string, unknown> = withoutSavedSources(item)
     if (item.mediaId) {
       const mediaId = imported.get(item.mediaId)
-      if (mediaId) next = { ...next, mediaId, src: undefined, thumbnailUrl: undefined }
+      if (mediaId) next = { ...next, mediaId }
       else missing.add(item.mediaId)
     }
     // What else on an item names its media: the clip captions came from, the

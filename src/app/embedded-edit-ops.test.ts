@@ -195,10 +195,19 @@ describe('addTranscriptCaptions', () => {
       apply({
         op: 'addTranscriptCaptions',
         mediaId: 'media-1',
-        highlight: { color: 'yellow; x' },
+        highlight: { color: 'yellow' },
         cues: [{ text: 'Plain caption', start: 1, end: 2, words }],
       }),
     ).rejects.toThrow('addTranscriptCaptions: `highlight.color` must be a hex color')
+    // Something that is no colour at all is refused before the operation reads it.
+    await expect(
+      apply({
+        op: 'addTranscriptCaptions',
+        mediaId: 'media-1',
+        highlight: { color: 'yellow; x' },
+        cues: [{ text: 'Plain caption', start: 1, end: 2, words }],
+      }),
+    ).rejects.toThrow('addTranscriptCaptions sets highlight.color to something other than a colour')
   })
 
   it('refuses cues that fall outside every clip', async () => {

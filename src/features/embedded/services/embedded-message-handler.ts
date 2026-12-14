@@ -21,6 +21,8 @@ import {
   mediaIdForRef,
   type SettleImportedRef,
 } from './imported-refs'
+import { isFetchableMedia, takeMediaOrigins } from './media-origins'
+import { withoutSavedSources } from './saved-sources'
 import {
   handleGetProject,
   startProjectChangeAnnouncements,
@@ -175,6 +177,8 @@ async function fetchPrimaryBlob(
     log.info('Using pre-fetched video buffer', { size: videoBuffer.byteLength })
     return new Blob([videoBuffer], { type: 'video/mp4' })
   }
+  // Only from where the parent keeps its media (media-origins.ts).
+  if (!isFetchableMedia(videoUrl)) throw new Error('Not an address the editor fetches')
   log.info('Fetching video from:', videoUrl)
   const response = await fetch(videoUrl)
   if (!response.ok) throw new Error(`Fetch failed: ${response.status}`)
@@ -204,6 +208,7 @@ async function probeInputMetadata(blob: Blob, fileName: string) {
 }
 
 // Remap old media ids in saved timeline items onto the newly imported media id.
+// No saved source survives (saved-sources.ts): an item plays its file from Media.
 function remapTimelineItems(
   items: ReadonlyArray<Record<string, unknown>>,
   mediaId: string,
@@ -214,10 +219,9 @@ function remapTimelineItems(
     if (item.mediaId) oldMediaIds.add(item.mediaId as string)
   }
 
-  const remapped = items.map((item) => {
-    if (item.mediaId && oldMediaIds.has(item.mediaId as string)) {
-      return { ...item, mediaId, src: undefined, thumbnailUrl: undefined }
-    }
+  const remapped = items.map((saved) => {
+    const item = withoutSavedSources(saved)
+    if (item.mediaId && oldMediaIds.has(item.mediaId as string)) return { ...item, mediaId }
     return item
   })
   return { items: remapped, remappedCount: oldMediaIds.size }
@@ -250,7 +254,18 @@ async function restoreTimelineSnapshot(
     if (!savedTimeline?.items) return null
 
     const { items, remappedCount } = remapTimelineItems(savedTimeline.items, mediaId)
-    const restoredTimeline = { ...savedTimeline, items }
+    const restoredTimeline = {
+      ...savedTimeline,
+      items,
+      ...(Array.isArray(savedTimeline.compositions) && {
+        compositions: savedTimeline.compositions.map(
+          (composition: { items?: Array<Record<string, unknown>> }) => ({
+            ...composition,
+            items: (composition.items ?? []).map(withoutSavedSources),
+          }),
+        ),
+      }),
+    }
 
     // Update the fresh project with restored timeline in both DB and Zustand store
     await updateProjectDB(projectId, { timeline: restoredTimeline, updatedAt: Date.now() })
@@ -321,6 +336,8 @@ async function importAdditionalAssets(event: MessageEvent, projectId: string) {
 }
 
 function handleLoadVideo(event: MessageEvent): Promise<void> {
+  // Where the parent keeps its media, taken first: even a load ignored below names it.
+  takeMediaOrigins(event.data?.payload?.mediaOrigins)
   // Guard: already importing
   if (useEmbeddedStore.getState().isImporting) {
     log.warn('Import already in progress, ignoring duplicate NODARO_LOAD_VIDEO')
@@ -469,6 +486,13 @@ function handleResetProject() {
  *   of the edit or undo at or after it, and the answer carries `reason: 'too_late'` with
  *   nothing changed (edit-ops-bridge.ts, commit-deadline.ts). Without
  *   `commitBy` they answer as before.
+ * - `media-origins`: NODARO_LOAD_VIDEO { mediaOrigins: ['https://…'] } names
+ *   the exact origins the parent keeps its media on; from then on the editor
+ *   fetches a parent's media (NODARO_LOAD_VIDEO's `videoUrl`,
+ *   NODARO_OPEN_PROJECT's `media[].url`) only from those, over https. Without
+ *   it, any https address is fetched, as before (media-origins.ts). A project
+ *   a parent hands the editor keeps no saved source on its items: each plays
+ *   its file from Media, or shows as missing (saved-sources.ts).
  * - `cloud-project`: the parent saves the project to the person's account and
  *   reopens it on any device.
  *   - FREECUT_PROJECT_CHANGED { revision, projectId } says the project changed
@@ -547,6 +571,7 @@ const EMBEDDED_CAPABILITIES = [
   'studio-layout',
   'studio-host-buttons',
   'cloud-project',
+  'media-origins',
 ] as const
 
 const EDIT_OPS_CAPABILITIES = [

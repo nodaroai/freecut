@@ -17,7 +17,13 @@
  * - timeline tabs: `createSequence`, `removeSequence`;
  * - color: `applyLook`, `removeEffects`, `blurItems`;
  * - `removeItems`: exactly the items named, never the items linked to them;
- * - `duplicateItems`, `splitItems`: a silent copy of clips, and clips split at frames.
+ * - `duplicateItems`, `splitItems`: a silent copy of clips, and clips split at frames;
+ * - `addItem`, `updateItem`: the headless engine's, with their media held to
+ *   Media (`./embedded-ops/item-sources.ts`).
+ *
+ * Every operation is read whole when it is prepared and again when it is
+ * applied (`assertNoAddresses`): no source field and no address anywhere in
+ * it, whatever calls the engine.
  *
  * Every operation it runs has one line in `./embedded-ops/catalog.ts`, which a
  * parent reads with NODARO_GET_TIMELINE { withOperations: true }: add a line
@@ -32,6 +38,13 @@ import { applyAddTranscriptCaptions } from './embedded-ops/captions'
 import { applyDuplicateItems } from './embedded-ops/duplicate-items'
 import { applyApplyLook, applyBlurItems, applyRemoveEffects } from './embedded-ops/looks'
 import { applyPlaceAudio, preparePlaceAudio } from './embedded-ops/place-audio'
+import {
+  assertNoAddresses,
+  checkedAddItem,
+  checkedUpdateItem,
+  prepareAddItem,
+  prepareUpdateItem,
+} from './embedded-ops/item-sources'
 import { applyFitItem, applyPlaceMedia, preparePlaceMedia } from './embedded-ops/place-media'
 import { applyRemoveItems } from './embedded-ops/remove-items'
 import { applyReplaceMedia, prepareReplaceMedia } from './embedded-ops/replace-media'
@@ -68,6 +81,8 @@ const OPERATIONS = {
   applyLook: { apply: applyApplyLook },
   removeEffects: { apply: applyRemoveEffects },
   blurItems: { apply: applyBlurItems },
+  addItem: { prepare: prepareAddItem, apply: (op) => applyHeadless(checkedAddItem(op)) },
+  updateItem: { prepare: prepareUpdateItem, apply: (op) => applyHeadless(checkedUpdateItem(op)) },
 } satisfies Record<string, ForkOperation>
 
 /** The operations the fork adds to the headless engine's (or answers its own way). */
@@ -102,10 +117,12 @@ function applyHeadless(op: EditOp): unknown {
 
 export const embeddedEditOpEngine: EditOpEngine = {
   prepare: async (op) => {
+    assertNoAddresses(op)
     const prepare = operationFor(op)?.prepare
     return prepare ? prepare(op) : op
   },
   apply: (op) => {
+    assertNoAddresses(op)
     keepHistoryRoom()
     const operation = operationFor(op)
     return operation ? operation.apply(op) : applyHeadless(op)
