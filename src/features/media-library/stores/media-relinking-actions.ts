@@ -10,6 +10,7 @@ import { loadMediaLibraryService } from './media-library-service-access'
 import { getMediaRelinkingTimelineActions } from './media-relinking-timeline-actions'
 import { blobUrlManager } from '@/infrastructure/browser/blob-url-manager'
 import { createLogger } from '@/shared/logging/logger'
+import { withoutKeptMediaId } from '@/shared/projects/kept-media-id'
 
 const logger = createLogger('MediaRelinkingActions')
 
@@ -58,7 +59,7 @@ function buildOrphanedClipRelinkUpdates(
   newMedia: MediaMetadata,
   fps: number,
 ): Partial<TimelineItem> {
-  const updates: Record<string, unknown> = {
+  const updates: Record<string, unknown> = withoutKeptMediaId({
     mediaId: newMedia.id,
     label: newMedia.fileName,
     // Clear cached URLs to force re-resolution
@@ -66,7 +67,7 @@ function buildOrphanedClipRelinkUpdates(
     thumbnailUrl: undefined,
     // Clear waveform data for audio clips to force regeneration
     waveformData: undefined,
-  }
+  })
 
   if (newMedia.width > 0 && newMedia.height > 0) {
     updates.sourceWidth = newMedia.width

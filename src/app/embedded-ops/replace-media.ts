@@ -20,6 +20,7 @@ import {
   readMediaMetadata,
   type PreparedMedia,
 } from './media-prep'
+import { withoutKeptMediaId } from '@/shared/projects/kept-media-id'
 import { withoutPreparedReverse } from './item-sources'
 import { fail, requireString } from './op-fields'
 import { clipsOf, projectCanvas, timelineFps, type MediaClip } from './timeline-context'
@@ -97,7 +98,7 @@ function swapUpdates(clip: MediaClip, swap: PreparedSwap, fps: number): Partial<
     sourceDuration,
     Math.max(sourceStart + 1, Math.round(span.end * sourceFps)),
   )
-  const common = {
+  const common = withoutKeptMediaId({
     // A reverse prepared from the old file plays the old file: it goes, as on relink.
     ...withoutPreparedReverse(clip),
     mediaId: to.media.id,
@@ -107,7 +108,7 @@ function swapUpdates(clip: MediaClip, swap: PreparedSwap, fps: number): Partial<
     sourceEnd,
     sourceDuration,
     ...(clip.label === from.fileName ? { label: to.media.fileName } : {}),
-  }
+  })
   if (clip.type === 'audio') return { ...common, waveformData: undefined }
   return {
     ...common,

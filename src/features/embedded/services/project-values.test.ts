@@ -274,6 +274,16 @@ describe('a project a parent hands the editor', () => {
     expect(again.items[1]).not.toHaveProperty('missingMediaId')
   })
 
+  it('reads a clip’s own media id before the saved id kept for it, so a file it was given since wins', () => {
+    const { timeline, unowned } = read(
+      { tracks: [], items: [clip({ mediaId: 'R', missingMediaId: 'S' })] },
+      (id) => (id === 'R' ? 'R2' : null),
+    )
+    expect(timeline!.items[0]).toMatchObject({ mediaId: 'R2' })
+    expect(timeline!.items[0]).not.toHaveProperty('missingMediaId')
+    expect(unowned).toEqual([])
+  })
+
   it('never reads another project’s media id as a live media id, wherever it is named', () => {
     const victim = 'other-project-file'
     const { timeline } = read(

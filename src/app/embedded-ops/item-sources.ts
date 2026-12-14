@@ -30,6 +30,7 @@ import {
 import { useMediaLibraryStore } from '@/features/media-library/stores/media-library-store'
 import { useCompositionsStore } from '@/features/timeline/stores/compositions-store'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
+import { withoutKeptMediaId } from '@/shared/projects/kept-media-id'
 import type { TimelineItem } from '@/types/timeline'
 import { readMediaMetadata } from './media-prep'
 import { fail } from './op-fields'
@@ -173,5 +174,6 @@ export function checkedUpdateItem(op: EditOp): EditOp {
     Object.hasOwn(changes, 'isReversed') &&
     (changes.isReversed === true) !== (item.isReversed === true)
   if (!changesMedia && !changesReverse) return op
-  return { ...op, updates: { ...withoutPreparedReverse(item), ...changes } }
+  const reverseDropped = { ...withoutPreparedReverse(item), ...changes }
+  return { ...op, updates: changesMedia ? withoutKeptMediaId(reverseDropped) : reverseDropped }
 }

@@ -473,6 +473,10 @@ describe('createRelinkingActions', () => {
           label: 'replacement.mp4',
         }),
       )
+      // A relinked clip names its new file only: a saved id kept for a missing file goes.
+      const [, relinked] = updateProjectItem.mock.calls[0] as [string, Record<string, unknown>]
+      expect(Object.hasOwn(relinked, 'missingMediaId')).toBe(true)
+      expect(relinked.missingMediaId).toBeUndefined()
       expect(updateProjectItem).toHaveBeenNthCalledWith(
         2,
         'audio-1',

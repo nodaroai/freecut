@@ -213,10 +213,7 @@ export function readOpenedProject(
   imported: ReadonlyMap<string, string>,
   missing: Set<string>,
 ) {
-  return readParentProject(saved, (id) => {
-    const arrived = imported.get(id)
-    if (arrived) return arrived
-    missing.add(id)
-    return null
-  })
+  const read = readParentProject(saved, (id) => imported.get(id) ?? null)
+  for (const id of read.unowned) missing.add(id)
+  return read
 }

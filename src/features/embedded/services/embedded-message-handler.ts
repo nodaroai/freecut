@@ -1,4 +1,5 @@
 import { createLogger } from '@/shared/logging/logger'
+import { KEPT_MEDIA_ID_FIELD } from '@/shared/projects/kept-media-id'
 import type { ProjectTimeline } from '@/types/project'
 import { migrateProject } from '@/shared/projects/migrations'
 import { useEmbeddedStore, type SaveExitMode } from '../stores/embedded-store'
@@ -23,7 +24,6 @@ import {
   type SettleImportedRef,
 } from './imported-refs'
 import { isFetchableMedia, takeMediaOrigins } from './media-origins'
-import { SAVED_MEDIA_ID_FIELD } from './op-addresses'
 import { noticePartsLeftOut, readParentProject } from './project-values'
 import {
   handleGetProject,
@@ -217,9 +217,9 @@ function readLoadedTimeline(savedTimeline: ProjectTimeline, mediaId: string) {
   const primaryIds = new Set<string>()
   for (const item of savedTimeline.items ?? []) {
     const fields = item as Record<string, unknown>
-    const kept = fields[SAVED_MEDIA_ID_FIELD]
-    const saved = typeof kept === 'string' ? kept : fields.mediaId
-    if (typeof saved === 'string' && saved) primaryIds.add(saved)
+    for (const id of [fields.mediaId, fields[KEPT_MEDIA_ID_FIELD]]) {
+      if (typeof id === 'string' && id) primaryIds.add(id)
+    }
   }
   const read = readParentProject({ timeline: savedTimeline }, (id) =>
     primaryIds.has(id) ? mediaId : null,

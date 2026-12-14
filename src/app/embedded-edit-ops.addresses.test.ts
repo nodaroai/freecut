@@ -65,6 +65,7 @@ vi.mock('@/features/media-library/utils/media-resolver', () => ({
 }))
 
 import { handleApplyOps, setEditOpsLoader } from '@/features/embedded/services/edit-ops-bridge'
+import { readOpenedProject } from '@/features/embedded/services/cloud-project-media'
 import { claimImportedRef, clearImportedRefs } from '@/features/embedded/services/imported-refs'
 import { mediaLibraryService } from '@/features/media-library/services/media-library-service'
 import { buildPreviewCompositionData } from '@/features/preview/hooks/use-preview-composition-model'
@@ -567,6 +568,46 @@ describe('a missing file’s saved id', () => {
       },
     } as never)
     expect(JSON.stringify(buildTimelineFromStores())).toContain('"missingMediaId":"saved-id"')
+  })
+
+  it('goes once the clip is given a file of the project, so opening the saved project elsewhere plays that file', async () => {
+    await hydrateTimelineStoresFromProject({
+      id: 'opened',
+      name: 'Opened',
+      createdAt: 0,
+      updatedAt: 0,
+      duration: 2,
+      metadata: { width: 1920, height: 1080, fps: 30 },
+      timeline: {
+        tracks: [track('v1', 'video', 0)],
+        items: [
+          {
+            id: 'kept',
+            type: 'video',
+            trackId: 'v1',
+            from: 0,
+            durationInFrames: 60,
+            label: 'x.mp4',
+            src: '',
+            mediaId: 'fresh-live-id',
+            missingMediaId: 'saved-id',
+          },
+        ],
+      },
+    } as never)
+    await engine({ op: 'updateItem', id: 'kept', updates: { mediaId: 'lib-vid' } })
+    const saved = buildTimelineFromStores()
+    expect(JSON.stringify(saved)).not.toContain('missingMediaId')
+
+    // Another device opens the saved project and receives that file.
+    const missing = new Set<string>()
+    const opened = readOpenedProject(
+      { timeline: saved },
+      new Map([['lib-vid', 'there-lib-vid']]),
+      missing,
+    )
+    expect(opened.timeline!.items[0]).toMatchObject({ mediaId: 'there-lib-vid' })
+    expect([...missing]).toEqual([])
   })
 })
 

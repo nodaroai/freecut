@@ -225,6 +225,20 @@ describe('NODARO_LOAD_VIDEO and a file an earlier open kept aside', () => {
           items: [
             { id: 'clip', type: 'video', mediaId: 'live-from-before', missingMediaId: 'old-media' },
           ],
+          compositions: [
+            {
+              id: 'seq',
+              items: [
+                {
+                  id: 'inner',
+                  type: 'video',
+                  mediaId: 'another-live',
+                  missingMediaId: 'old-media',
+                },
+              ],
+              tracks: [],
+            },
+          ],
         },
       },
     })
@@ -237,5 +251,10 @@ describe('NODARO_LOAD_VIDEO and a file an earlier open kept aside', () => {
     }
     expect(timeline.items[0]!.mediaId).toMatch(/^media-/)
     expect(timeline.items[0]).not.toHaveProperty('missingMediaId')
+    // A sequence's clip that names the same file only by its kept id plays it too.
+    const inner = (
+      timeline as unknown as { compositions: Array<{ items: Array<Record<string, unknown>> }> }
+    ).compositions[0]!.items[0]!
+    expect(inner.mediaId).toBe(timeline.items[0]!.mediaId)
   })
 })

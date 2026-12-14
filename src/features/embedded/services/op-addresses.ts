@@ -20,6 +20,8 @@
  * editor's own copy and depends on nothing.
  */
 
+import { KEPT_MEDIA_ID_FIELD } from '@/shared/projects/kept-media-id'
+
 /** The most the walk reads before it refuses a batch. */
 export const OPS_WALK_LIMITS = { depth: 32, values: 250_000 } as const
 
@@ -230,9 +232,6 @@ const isInlineData = (text: string): boolean =>
 
 /** The shape a field's value is held to, from its key, or from the key of the record holding it. */
 export type Shape = 'colour' | 'colour-stops' | 'font' | 'id' | 'ids' | 'lottie-id' | null
-
-/** The field a project's open keeps a missing file's saved id in (`project-values.ts`). */
-export const SAVED_MEDIA_ID_FIELD = 'missingMediaId'
 
 /** Names the editor's indexes would read as their own machinery. */
 const RESERVED_NAMES: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype'])
@@ -447,7 +446,7 @@ function childrenOf(
     const problem = keyProblem(key)
     if (problem) return { problem: problem.named ? child : frame, code: problem.code }
     // The saved id of a missing file is the editor's own, kept by a project's open.
-    if (key === SAVED_MEDIA_ID_FIELD) return { problem: child, code: 'source_field' }
+    if (key === KEPT_MEDIA_ID_FIELD) return { problem: child, code: 'source_field' }
     children.push(child)
   }
   return children

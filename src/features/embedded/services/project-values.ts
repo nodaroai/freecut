@@ -12,7 +12,6 @@
 import {
   ITEM_TEXT,
   OPS_WALK_LIMITS,
-  SAVED_MEDIA_ID_FIELD,
   isColour,
   atPath,
   entryShape,
@@ -26,6 +25,7 @@ import {
   type Shape,
 } from './op-addresses'
 import { toast } from 'sonner'
+import { KEPT_MEDIA_ID_FIELD } from '@/shared/projects/kept-media-id'
 import { i18n } from '@/i18n'
 import type { Project, ProjectTimeline } from '@/types/project'
 
@@ -74,7 +74,7 @@ type Read = unknown
  * It is written back on save, so the project still names the file, and it is
  * read only here, by the next open: no resolver reads it.
  */
-const SAVED_MEDIA_ID = SAVED_MEDIA_ID_FIELD
+const SAVED_MEDIA_ID = KEPT_MEDIA_ID_FIELD
 
 const isIdString = (value: unknown): value is string =>
   typeof value === 'string' &&
@@ -83,11 +83,14 @@ const isIdString = (value: unknown): value is string =>
 
 /**
  * The live media id of an object that names one, and the saved id it keeps
- * when the open project has no file for it. A saved id kept by an earlier
- * open is read first. A live id is always the project's own file, or a new
+ * when the open project has no file for it. The object's own media id is read
+ * first, so a file it was given since an earlier open wins; a saved id kept by
+ * that open is read next. A live id is always the project's own file, or a new
  * id no file has: a media id is never read as another project's file.
  */
 function mediaIdsOf(value: Record<string, unknown>, reading: Reading) {
+  const own = isIdString(value.mediaId) ? reading.mediaId(value.mediaId) : null
+  if (own !== null) return { live: own, saved: undefined }
   const saved = isIdString(value[SAVED_MEDIA_ID])
     ? value[SAVED_MEDIA_ID]
     : isIdString(value.mediaId)
@@ -233,6 +236,8 @@ export interface ReadProject {
   readonly timeline: ProjectTimeline | undefined
   readonly metadata: Project['metadata'] | undefined
   readonly left: number
+  /** The saved ids of the files the project does not have, kept aside. */
+  readonly unowned: readonly string[]
 }
 
 /**
@@ -260,6 +265,7 @@ export function readParentProject(
     part === LEFT_OUT && given !== undefined ? 1 : 0
   const held = timeline === LEFT_OUT ? undefined : holdControlColours(timeline as ProjectTimeline)
   return {
+    unowned: [...reading.unowned.keys()],
     timeline: held?.timeline,
     metadata: metadata === LEFT_OUT ? undefined : (metadata as Project['metadata']),
     left:
