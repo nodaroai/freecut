@@ -20,11 +20,28 @@
     # EMBED_PARENT_SOURCES, which decides who may send the editor commands
     # (src/features/embedded/services/embedded-message-handler.ts); a test
     # holds the two equal.
+    #
+    # Where the editor may load from (src/features/embedded/services/site-policy.test.ts
+    # holds both policies to what the editor needs):
+    # - Enforced: framing, no plugins, no <base>, and the pictures and media
+    #   elements: from the editor itself, data: and blob: (every file in Media
+    #   plays from a blob: address), the animation library's previews, and the
+    #   origins this deployment keeps its media on.
+    # - Report-only, the whole policy: scripts (the editor, WebAssembly, the
+    #   model runtimes' CDNs), styles and fonts (the font service), connections
+    #   (the editor, blob: and data:, the model hosts, the animation library,
+    #   the media origins), workers, frames, forms and the manifest. A browser
+    #   reports what it would refuse in its console; nothing is refused yet.
+    #
+    # FREECUT_MEDIA_ORIGINS: the exact origins, space-separated, this
+    # deployment's media are fetched from (the embedding site's storage, which
+    # differs between staging and production). Unset, the policies name none.
     header {
         Cross-Origin-Embedder-Policy "credentialless"
         Cross-Origin-Opener-Policy "same-origin-allow-popups"
         Cross-Origin-Resource-Policy "cross-origin"
-        Content-Security-Policy "frame-ancestors 'self' https://nodaro.ai https://app.nodaro.ai https://next.nodaro.ai https://studio.nodaro.ai https://next.studio.nodaro.ai https://tools.nodaro.ai https://next.tools.nodaro.ai https://flow.nodaro.ai https://next.flow.nodaro.ai https://next.app.nodaro.ai https://launch-staging.nodaro.ai http://localhost:*"
+        Content-Security-Policy "frame-ancestors 'self' https://nodaro.ai https://app.nodaro.ai https://next.nodaro.ai https://studio.nodaro.ai https://next.studio.nodaro.ai https://tools.nodaro.ai https://next.tools.nodaro.ai https://flow.nodaro.ai https://next.flow.nodaro.ai https://next.app.nodaro.ai https://launch-staging.nodaro.ai http://localhost:*; object-src 'none'; base-uri 'self'; img-src 'self' data: blob: https://*.lottiefiles.com {$FREECUT_MEDIA_ORIGINS}; media-src 'self' blob: {$FREECUT_MEDIA_ORIGINS}"
+        Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob: https://cdn.jsdelivr.net https://esm.sh; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://*.lottiefiles.com {$FREECUT_MEDIA_ORIGINS}; media-src 'self' blob: {$FREECUT_MEDIA_ORIGINS}; connect-src 'self' blob: data: https://huggingface.co https://*.huggingface.co https://*.hf.co https://cdn.jsdelivr.net https://esm.sh https://graphql.lottiefiles.com https://*.lottiefiles.com https://api.github.com {$FREECUT_MEDIA_ORIGINS}; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'; manifest-src 'self'"
         X-Frame-Options ""
     }
 }
