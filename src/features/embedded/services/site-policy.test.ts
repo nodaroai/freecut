@@ -135,10 +135,10 @@ describe('the report-only policy', () => {
   })
 })
 
-describe('connections of the editor loaded inside a frame', () => {
-  it('are enforced only when the setting says so, and only for a load inside a frame', () => {
+describe('connections of the editor loaded inside a frame, and of its workers', () => {
+  it('are enforced only when the setting says so, for a load inside a frame or a worker', () => {
     expect(framedMatcher).toBe(
-      '{http.request.header.Sec-Fetch-Dest} in ["iframe", "frame", "object", "embed"] && {env.FREECUT_FRAMED_CONNECT} == "enforce"',
+      '{http.request.header.Sec-Fetch-Dest} in ["iframe", "frame", "object", "embed", "worker", "sharedworker"] && {env.FREECUT_FRAMED_CONNECT} == "enforce"',
     )
   })
 
