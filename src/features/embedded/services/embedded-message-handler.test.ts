@@ -86,13 +86,15 @@ describe('isAllowedOrigin', () => {
 // header the Caddyfile sends (site-policy.test.ts reads the rest of it).
 function framePolicies(): string[] {
   const caddyfile = readFileSync('Caddyfile', 'utf8')
-  return [...caddyfile.matchAll(/Content-Security-Policy\s+"([^"]*)"/g)].map(
-    (m) =>
-      (m[1] ?? '')
-        .split(';')
-        .map((directive) => directive.trim())
-        .find((directive) => directive.startsWith('frame-ancestors ')) ?? '',
-  )
+  return [...caddyfile.matchAll(/Content-Security-Policy\s+"([^"]*)"/g)]
+    .map(
+      (m) =>
+        (m[1] ?? '')
+          .split(';')
+          .map((directive) => directive.trim())
+          .find((directive) => directive.startsWith('frame-ancestors ')) ?? '',
+    )
+    .filter((directive) => directive !== '')
 }
 
 describe('EMBED_PARENT_SOURCES', () => {
