@@ -20,11 +20,28 @@
     # EMBED_PARENT_SOURCES, which decides who may send the editor commands
     # (src/features/embedded/services/embedded-message-handler.ts); a test
     # holds the two equal.
+    #
+    # Where the editor may load from: one enforced policy and one report-only
+    # policy (src/features/embedded/services/site-policy.test.ts holds both).
+    # When FREECUT_FRAMED_CONNECT is "enforce", the connections of the editor
+    # loaded inside a frame, and of every worker the editor loads from a
+    # script, are enforced as well, by a second policy; otherwise they are
+    # reported only. A response says it varies by how it was loaded, so a
+    # cached copy is never used for the other way.
+    #
+    # FREECUT_MEDIA_ORIGINS: the exact origins, space-separated, this
+    # deployment keeps its media on. scripts/check-site-env.sh refuses to
+    # start the server on a value of another shape.
     header {
         Cross-Origin-Embedder-Policy "credentialless"
         Cross-Origin-Opener-Policy "same-origin-allow-popups"
         Cross-Origin-Resource-Policy "cross-origin"
-        Content-Security-Policy "frame-ancestors 'self' https://nodaro.ai https://app.nodaro.ai https://next.nodaro.ai https://studio.nodaro.ai https://next.studio.nodaro.ai https://tools.nodaro.ai https://next.tools.nodaro.ai https://flow.nodaro.ai https://next.flow.nodaro.ai https://next.app.nodaro.ai https://launch-staging.nodaro.ai http://localhost:*"
+        +Vary "Sec-Fetch-Dest"
+        +Content-Security-Policy "frame-ancestors 'self' https://nodaro.ai https://app.nodaro.ai https://next.nodaro.ai https://studio.nodaro.ai https://next.studio.nodaro.ai https://tools.nodaro.ai https://next.tools.nodaro.ai https://flow.nodaro.ai https://next.flow.nodaro.ai https://next.app.nodaro.ai https://launch-staging.nodaro.ai http://localhost:*; object-src 'none'; base-uri 'self'; img-src 'self' data: blob: https://assets-v2.lottiefiles.com; media-src 'self' blob:"
+        +Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob: https://cdn.jsdelivr.net https://esm.sh; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://assets-v2.lottiefiles.com; media-src 'self' blob:; connect-src 'self' blob: data: https://huggingface.co https://*.huggingface.co https://*.hf.co https://cdn.jsdelivr.net https://esm.sh https://graphql.lottiefiles.com https://assets-v2.lottiefiles.com https://api.github.com {$FREECUT_MEDIA_ORIGINS}; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'; manifest-src 'self'"
         X-Frame-Options ""
     }
+
+    @framedEnforced expression `{http.request.header.Sec-Fetch-Dest} in ["iframe", "frame", "object", "embed", "worker", "sharedworker"] && {env.FREECUT_FRAMED_CONNECT} == "enforce"`
+    header @framedEnforced +Content-Security-Policy "connect-src 'self' blob: data: https://huggingface.co https://*.huggingface.co https://*.hf.co https://cdn.jsdelivr.net https://esm.sh https://graphql.lottiefiles.com https://assets-v2.lottiefiles.com https://api.github.com {$FREECUT_MEDIA_ORIGINS}"
 }
