@@ -7,6 +7,9 @@
       "edited": "Bearbeitet",
       "viewOnly": "Original · nur ansehen",
       "divider": "Teilungsposition"
+    },
+    "project": {
+      "partsLeftOut": "Einige Teile dieses Projekts konnten nicht geladen werden und wurden weggelassen."
     }
   }
 }

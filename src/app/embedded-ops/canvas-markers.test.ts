@@ -111,8 +111,12 @@ describe('addMarkers and removeMarkers', () => {
       'addMarkers: markers[0].frame must be a frame number, 0 or more',
     )
     await expect(
-      batch({ op: 'addMarkers', markers: [{ frame: 2, color: 'url(x)' }] }),
+      batch({ op: 'addMarkers', markers: [{ frame: 2, color: 'orange' }] }),
     ).rejects.toThrow('addMarkers: markers[0].color must be a hex color')
+    // Something that is no colour at all is refused before the marker's own fields are read.
+    await expect(
+      batch({ op: 'addMarkers', markers: [{ frame: 2, color: 'url(x)' }] }),
+    ).rejects.toThrow('addMarkers sets markers[0].color to something other than a colour')
     expect(useMarkersStore.getState().markers).toEqual([])
   })
 

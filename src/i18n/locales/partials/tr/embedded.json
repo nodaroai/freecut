@@ -7,6 +7,9 @@
       "edited": "Düzenlenmiş",
       "viewOnly": "Orijinal · yalnızca görüntüleme",
       "divider": "Bölme konumu"
+    },
+    "project": {
+      "partsLeftOut": "Bu projenin bazı bölümleri yüklenemedi ve dışarıda bırakıldı."
     }
   }
 }

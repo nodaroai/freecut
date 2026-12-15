@@ -7,6 +7,9 @@
       "edited": "Edited",
       "viewOnly": "Original · view only",
       "divider": "Split position"
+    },
+    "project": {
+      "partsLeftOut": "Some parts of this project could not be loaded and were left out."
     }
   }
 }

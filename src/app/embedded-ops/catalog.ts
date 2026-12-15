@@ -23,13 +23,13 @@ const CATALOG: Record<OperationName, Omit<OperationEntry, 'op'>> = {
   },
   addItem: {
     fields:
-      'item (a whole timeline item: type, trackId, from and durationInFrames in frames, plus the fields of its type; id optional)',
-    does: 'Adds a complete timeline item exactly as given; answers { id }.',
+      "item (a whole timeline item: type, trackId, from and durationInFrames in frames, plus the fields of its type; id optional; a video, audio, image or lottie item names its file in Media by mediaId, or by the operation's ref; no source field such as src, a url or a path)",
+    does: 'Adds a timeline item as given, its file found in Media; answers { id }.',
   },
   updateItem: {
     fields:
-      'id (item id), updates (the item fields to change, e.g. { from, durationInFrames } in frames, { volume } in dB)',
-    does: 'Changes fields of an existing item in place; answers { id }.',
+      'id (item id), updates (the item fields to change, e.g. { from, durationInFrames } in frames, { volume } in dB; a new mediaId names a file in Media; no source field such as src, a url or a path)',
+    does: 'Changes fields of an existing item in place; a new mediaId or isReversed drops a prepared reverse; answers { id }.',
   },
   moveItem: {
     fields: 'id (item id), from (new start, timeline frame); optional: trackId (destination track)',
@@ -138,7 +138,7 @@ const CATALOG: Record<OperationName, Omit<OperationEntry, 'op'>> = {
   },
   replaceMedia: {
     fields: 'fromMediaId (the file the clips use now), toMediaId or toRef (the new file)',
-    does: 'Puts another file under every clip of one, keeping their places and source ranges; answers { ids }.',
+    does: 'Puts another file under every clip of one, keeping their places and source ranges (a reversed clip stays reversed); answers { ids }.',
   },
   setCanvas: {
     fields: 'width (320-7680 px), height (240-4320 px); both rounded to even',

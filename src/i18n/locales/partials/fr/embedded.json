@@ -7,6 +7,9 @@
       "edited": "Monté",
       "viewOnly": "Original · lecture seule",
       "divider": "Position de la séparation"
+    },
+    "project": {
+      "partsLeftOut": "Certaines parties de ce projet n'ont pas pu être chargées et ont été laissées de côté."
     }
   }
 }
