@@ -13,8 +13,13 @@ const PHONE_LAYOUT_QUERY = [
   '(pointer: coarse) and (max-device-height: 499.98px)',
 ].join(', ')
 
-/** The phone layout with more width than height: preview and timeline side by side. */
-const PHONE_SIDEWAYS_QUERY = '(orientation: landscape) and (max-height: 499.98px)'
+/** A window a mouse made low and wide. */
+const LOW_WINDOW_QUERY = '(orientation: landscape) and (max-height: 499.98px)'
+/** A phone's own screen, with room for two columns (not half of a split screen). */
+const PHONE_SCREEN_QUERY = [
+  '(pointer: coarse) and (max-device-width: 499.98px) and (min-width: 500px)',
+  '(pointer: coarse) and (max-device-height: 499.98px) and (min-width: 500px)',
+].join(', ')
 
 const PHONE_VIEWPORT =
   'width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content'
@@ -35,8 +40,43 @@ export function usePhoneLayout(): boolean {
   return useMediaMatch(PHONE_LAYOUT_QUERY)
 }
 
+/** How the device is held. `screen`, unlike the window, is the same with the keyboard up. */
+function isScreenLandscape(): boolean {
+  const type = window.screen?.orientation?.type
+  if (type) return type.startsWith('landscape')
+  // Safari before 16.4, whose screen size does not turn with the phone.
+  const angle = (window as { orientation?: number }).orientation
+  if (typeof angle === 'number') return Math.abs(angle) === 90
+  return window.screen.width > window.screen.height
+}
+
+function useScreenLandscape(): boolean {
+  return useSyncExternalStore(
+    (onChange) => {
+      const orientation = window.screen?.orientation
+      orientation?.addEventListener?.('change', onChange)
+      window.addEventListener('resize', onChange)
+      return () => {
+        orientation?.removeEventListener?.('change', onChange)
+        window.removeEventListener('resize', onChange)
+      }
+    },
+    isScreenLandscape,
+    () => false,
+  )
+}
+
+/**
+ * The phone layout with more width than height: preview and timeline side by
+ * side. On a touch screen the device decides, never the window: the on-screen
+ * keyboard leaves an upright phone a window that is wider than it is high.
+ */
 export function usePhoneSideways(): boolean {
-  return useMediaMatch(PHONE_SIDEWAYS_QUERY)
+  const isLandscape = useScreenLandscape()
+  const isPhoneScreen = useMediaMatch(PHONE_SCREEN_QUERY)
+  const isTouch = useMediaMatch('(pointer: coarse)')
+  const isLowWindow = useMediaMatch(LOW_WINDOW_QUERY)
+  return isTouch ? isPhoneScreen && isLandscape : isLowWindow
 }
 
 /**

@@ -1,6 +1,6 @@
 import { renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
-import { usePhoneLayout, usePhoneLayoutPage } from './phone-layout'
+import { usePhoneLayout, usePhoneLayoutPage, usePhoneSideways } from './phone-layout'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -17,6 +17,31 @@ describe('usePhoneLayout', () => {
     expect(renderHook(() => usePhoneLayout()).result.current).toBe(true)
     expect(queries[0]).toContain('(max-width: 767.98px)')
     expect(queries[0]).toContain('(pointer: coarse)')
+  })
+})
+
+describe('usePhoneSideways', () => {
+  const on = (matching: string[], orientation: string) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: matching.some((part) => query.includes(part)),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+    vi.stubGlobal('screen', { orientation: { type: orientation } })
+    return renderHook(() => usePhoneSideways()).result.current
+  }
+
+  it('stays upright when the keyboard makes an upright phone wider than high', () => {
+    expect(on(['(pointer: coarse)', '(orientation: landscape)'], 'portrait-primary')).toBe(false)
+  })
+
+  it('is sideways on a phone held sideways, whatever height is left', () => {
+    expect(on(['(pointer: coarse)', '(min-width: 500px)'], 'landscape-primary')).toBe(true)
+  })
+
+  it('follows the window under a mouse', () => {
+    expect(on(['(orientation: landscape) and'], 'landscape-primary')).toBe(true)
+    expect(on([], 'landscape-primary')).toBe(false)
   })
 })
 
