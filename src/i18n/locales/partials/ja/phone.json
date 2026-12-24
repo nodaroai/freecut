@@ -13,6 +13,12 @@
     "trackOptions": "{{name}}: トラックのオプション",
     "mediaActions": "{{name}}: その他の操作",
     "emptyTitle": "「メディア」をタップして最初のクリップを追加",
-    "emptyHint": "再生を押すとここで確認できます。"
+    "emptyHint": "再生を押すとここで確認できます。",
+    "selectMore": "複数選択",
+    "transitionTap": "トランジションをタップすると、このクリップのカットに追加されます。",
+    "transitionUnavailable": "ここにはトランジションを追加できません: {{reason}}。",
+    "transitionNeedsCut": "このクリップのすぐ隣に別のクリップを置いてから、トランジションをタップしてください。",
+    "transitionSelectSingle": "動画または画像のクリップを1つ選択してから、トランジションをタップしてください。",
+    "transitionSelectClip": "先にタイムラインの動画または画像クリップをタップし、次にトランジションをタップしてください。"
   }
 }

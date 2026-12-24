@@ -13,6 +13,12 @@
     "trackOptions": "{{name}}: iz seçenekleri",
     "mediaActions": "{{name}}: diğer işlemler",
     "emptyTitle": "İlk klibinizi eklemek için Medya'ya dokunun",
-    "emptyHint": "Ardından burada izlemek için oynat'a basın."
+    "emptyHint": "Ardından burada izlemek için oynat'a basın.",
+    "selectMore": "Daha fazla seç",
+    "transitionTap": "Bu klibin kesimine eklemek için bir geçişe dokunun.",
+    "transitionUnavailable": "Buraya geçiş eklenemiyor: {{reason}}.",
+    "transitionNeedsCut": "Bu klibin hemen yanına başka bir klip koyun, ardından bir geçişe dokunun.",
+    "transitionSelectSingle": "Tek bir video veya görsel klibi seçin, ardından bir geçişe dokunun.",
+    "transitionSelectClip": "Önce zaman çizelgesinde bir video veya görsel klibine, sonra bir geçişe dokunun."
   }
 }

@@ -13,6 +13,12 @@
     "trackOptions": "{{name}} : options de piste",
     "mediaActions": "{{name}} : autres actions",
     "emptyTitle": "Touchez Médias pour ajouter votre premier clip",
-    "emptyHint": "Appuyez ensuite sur lecture pour le voir ici."
+    "emptyHint": "Appuyez ensuite sur lecture pour le voir ici.",
+    "selectMore": "Sélectionner plus",
+    "transitionTap": "Touchez une transition pour la placer sur la coupe de ce clip.",
+    "transitionUnavailable": "Aucune transition possible ici : {{reason}}.",
+    "transitionNeedsCut": "Placez un autre clip juste à côté de celui-ci, puis touchez une transition.",
+    "transitionSelectSingle": "Sélectionnez un seul clip vidéo ou image, puis touchez une transition.",
+    "transitionSelectClip": "Touchez d'abord un clip vidéo ou image dans la timeline, puis une transition."
   }
 }

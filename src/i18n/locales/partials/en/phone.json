@@ -13,6 +13,12 @@
     "trackOptions": "{{name}}: track options",
     "mediaActions": "{{name}}: more actions",
     "emptyTitle": "Tap Media to add your first clip",
-    "emptyHint": "Then press play to watch it here."
+    "emptyHint": "Then press play to watch it here.",
+    "selectMore": "Select more",
+    "transitionTap": "Tap a transition to put it on this clip's cut.",
+    "transitionUnavailable": "No transition fits here: {{reason}}.",
+    "transitionNeedsCut": "Put another clip right next to this one, then tap a transition.",
+    "transitionSelectSingle": "Select one video or image clip, then tap a transition.",
+    "transitionSelectClip": "Tap a video or image clip in the timeline first, then a transition."
   }
 }
