@@ -223,16 +223,18 @@ export function useTimelineTouch(
         dispatchMouse(ended.target, 'contextmenu', touch)
         return
       }
-      // Controls drawn over the timeline keep the browser's own click.
-      if (ended.target.closest('button, [role="menuitem"], input')) return
-      event.preventDefault()
-      if (usePhoneMultiSelectStore.getState().active) {
-        // Only clips count: a tap beside them must not drop what was gathered.
-        if (ended.target.closest('[data-item-id], [data-timeline-density-bucket]')) {
-          dispatchMouse(ended.target, 'click', touch, { ctrlKey: true })
-        }
+      const control = ended.target.closest('button, [role="menuitem"], input')
+      const clip = ended.target.closest('[data-item-id], [data-timeline-density-bucket]')
+      if (usePhoneMultiSelectStore.getState().active && (clip || !control)) {
+        // Only clips count: a tap beside them must not drop what was gathered. A control drawn on a clip
+        // (the volume line across its sound) is the clip here.
+        event.preventDefault()
+        if (clip) dispatchMouse(control ? clip : ended.target, 'click', touch, { ctrlKey: true })
         return
       }
+      // Controls drawn over the timeline keep the browser's own click.
+      if (control) return
+      event.preventDefault()
       dispatchMouse(ended.target, 'click', touch)
       const isDoubleTap =
         lastTap?.target === ended.target && event.timeStamp - lastTap.at < DOUBLE_TAP_MS

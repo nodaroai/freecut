@@ -79,7 +79,11 @@ export function splitAllItemsAtFrame(splitFrame: number, itemIds?: readonly stri
         splitFrame < item.from + item.durationInFrames,
     )
     .map((item) => item.id)
-  const anchorIds = getUniqueLinkedItemAnchorIds(items, overlappingItemIds)
+  // Clips chosen one by one are each split; with linked selection off, a linked partner does not stand for them.
+  const anchorIds =
+    itemIds && !isLinkedSelectionEnabled()
+      ? overlappingItemIds
+      : getUniqueLinkedItemAnchorIds(items, overlappingItemIds)
 
   if (anchorIds.length === 0) return 0
 

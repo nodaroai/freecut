@@ -24,7 +24,9 @@ function Harness() {
       <div data-testid="clip" data-timeline-item data-item-id="a" data-selected {...log('clip')}>
         <div data-trim-handle="end" {...log('trim')} />
       </div>
-      <div data-testid="other" data-timeline-item data-item-id="b" {...log('other')} />
+      <div data-testid="other" data-timeline-item data-item-id="b" {...log('other')}>
+        <button type="button" aria-label="volume" {...log('volume')} />
+      </div>
       <div data-testid="empty" {...log('empty')} />
     </div>
   )
@@ -117,6 +119,13 @@ describe('useTimelineTouch', () => {
     fireEvent.touchEnd(clip, { touches: [], changedTouches: [at(230, 120)] })
     expect(clip.hasAttribute('data-touch-lifted')).toBe(false)
     expect(events).toEqual(['clip down'])
+  })
+
+  it('takes a tap on a control drawn on a clip as the clip while selecting more', () => {
+    const { other } = setup()
+    usePhoneMultiSelectStore.getState().setActive(true)
+    touch(other.querySelector('button')!, [at(450, 120)])
+    expect(events).toEqual(['other ctrl click'])
   })
 
   it('adds to the selection with a tap while selecting more', () => {
