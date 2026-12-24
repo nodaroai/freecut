@@ -1,0 +1,18 @@
+{
+  "phone": {
+    "split": "Dividir",
+    "duplicate": "Duplicar",
+    "more": "Más",
+    "clipActions": "Clip seleccionado",
+    "deselect": "Quitar selección",
+    "splitHint": "Coloca el cabezal sobre el clip seleccionado para dividirlo.",
+    "panels": "Paneles",
+    "expandPanel": "Ampliar el panel",
+    "shrinkPanel": "Reducir el panel",
+    "closePanel": "Cerrar el panel",
+    "trackOptions": "{{name}}: opciones de pista",
+    "mediaActions": "{{name}}: más acciones",
+    "emptyTitle": "Toca Medios para añadir tu primer clip",
+    "emptyHint": "Después pulsa reproducir para verlo aquí."
+  }
+}

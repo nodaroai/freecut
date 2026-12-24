@@ -1,0 +1,18 @@
+{
+  "phone": {
+    "split": "Böl",
+    "duplicate": "Çoğalt",
+    "more": "Daha fazla",
+    "clipActions": "Seçili klip",
+    "deselect": "Seçimi kaldır",
+    "splitHint": "Bölmek için oynatma çizgisini seçili klibin üzerine getirin.",
+    "panels": "Paneller",
+    "expandPanel": "Paneli büyüt",
+    "shrinkPanel": "Paneli küçült",
+    "closePanel": "Paneli kapat",
+    "trackOptions": "{{name}}: iz seçenekleri",
+    "mediaActions": "{{name}}: diğer işlemler",
+    "emptyTitle": "İlk klibinizi eklemek için Medya'ya dokunun",
+    "emptyHint": "Ardından burada izlemek için oynat'a basın."
+  }
+}

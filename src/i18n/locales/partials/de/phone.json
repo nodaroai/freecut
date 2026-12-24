@@ -1,0 +1,18 @@
+{
+  "phone": {
+    "split": "Teilen",
+    "duplicate": "Duplizieren",
+    "more": "Mehr",
+    "clipActions": "Ausgewählter Clip",
+    "deselect": "Auswahl aufheben",
+    "splitHint": "Bewege den Abspielkopf über den ausgewählten Clip, um ihn zu teilen.",
+    "panels": "Bereiche",
+    "expandPanel": "Bereich vergrößern",
+    "shrinkPanel": "Bereich verkleinern",
+    "closePanel": "Bereich schließen",
+    "trackOptions": "{{name}}: Spuroptionen",
+    "mediaActions": "{{name}}: weitere Aktionen",
+    "emptyTitle": "Tippe auf Medien, um den ersten Clip hinzuzufügen",
+    "emptyHint": "Drücke dann auf Wiedergabe, um ihn hier anzusehen."
+  }
+}

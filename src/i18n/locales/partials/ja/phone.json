@@ -1,0 +1,18 @@
+{
+  "phone": {
+    "split": "分割",
+    "duplicate": "複製",
+    "more": "その他",
+    "clipActions": "選択中のクリップ",
+    "deselect": "選択を解除",
+    "splitHint": "選択したクリップの上に再生ヘッドを移動すると分割できます。",
+    "panels": "パネル",
+    "expandPanel": "パネルを広げる",
+    "shrinkPanel": "パネルを縮める",
+    "closePanel": "パネルを閉じる",
+    "trackOptions": "{{name}}: トラックのオプション",
+    "mediaActions": "{{name}}: その他の操作",
+    "emptyTitle": "「メディア」をタップして最初のクリップを追加",
+    "emptyHint": "再生を押すとここで確認できます。"
+  }
+}

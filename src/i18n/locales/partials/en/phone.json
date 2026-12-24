@@ -1,0 +1,18 @@
+{
+  "phone": {
+    "split": "Split",
+    "duplicate": "Duplicate",
+    "more": "More",
+    "clipActions": "Selected clip",
+    "deselect": "Deselect",
+    "splitHint": "Move the playhead over the selected clip to split it.",
+    "panels": "Panels",
+    "expandPanel": "Make the panel taller",
+    "shrinkPanel": "Make the panel shorter",
+    "closePanel": "Close panel",
+    "trackOptions": "{{name}}: track options",
+    "mediaActions": "{{name}}: more actions",
+    "emptyTitle": "Tap Media to add your first clip",
+    "emptyHint": "Then press play to watch it here."
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "phone": {
+    "split": "Dividir",
+    "duplicate": "Duplicar",
+    "more": "Mais",
+    "clipActions": "Clipe selecionado",
+    "deselect": "Desmarcar",
+    "splitHint": "Mova o cursor de reprodução para cima do clipe selecionado para dividi-lo.",
+    "panels": "Painéis",
+    "expandPanel": "Aumentar o painel",
+    "shrinkPanel": "Diminuir o painel",
+    "closePanel": "Fechar o painel",
+    "trackOptions": "{{name}}: opções da faixa",
+    "mediaActions": "{{name}}: mais ações",
+    "emptyTitle": "Toque em Mídia para adicionar o primeiro clipe",
+    "emptyHint": "Depois toque em reproduzir para assistir aqui."
+  }
+}

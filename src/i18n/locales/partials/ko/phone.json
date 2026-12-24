@@ -1,0 +1,18 @@
+{
+  "phone": {
+    "split": "분할",
+    "duplicate": "복제",
+    "more": "더보기",
+    "clipActions": "선택한 클립",
+    "deselect": "선택 해제",
+    "splitHint": "선택한 클립 위로 재생 헤드를 옮기면 분할할 수 있습니다.",
+    "panels": "패널",
+    "expandPanel": "패널 확대",
+    "shrinkPanel": "패널 축소",
+    "closePanel": "패널 닫기",
+    "trackOptions": "{{name}}: 트랙 옵션",
+    "mediaActions": "{{name}}: 추가 작업",
+    "emptyTitle": "미디어를 탭해 첫 클립을 추가하세요",
+    "emptyHint": "재생을 누르면 여기에서 볼 수 있습니다."
+  }
+}
