@@ -196,6 +196,7 @@ export function MediaInfoPopover({
       <PopoverTrigger asChild>
         <button
           type="button"
+          data-media-info
           onClick={(e) => e.stopPropagation()}
           className={
             triggerClassName ??

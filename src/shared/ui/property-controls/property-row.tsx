@@ -16,7 +16,10 @@ export function PropertyRow({ label, children, tooltip, className }: PropertyRow
   const labelContent = <span className="text-xs text-muted-foreground min-w-[56px]">{label}</span>
 
   return (
-    <div className={cn('flex items-center justify-between gap-2 min-w-0 py-1', className)}>
+    <div
+      data-property-row
+      className={cn('flex items-center justify-between gap-2 min-w-0 py-1', className)}
+    >
       {tooltip ? (
         <Tooltip>
           <TooltipTrigger asChild>{labelContent}</TooltipTrigger>

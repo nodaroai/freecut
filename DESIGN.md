@@ -305,7 +305,9 @@ density and more color than the rest of the app because the color is data.
 
 Under 768px wide, or on a touch screen whose short side is under 500px (`src/shared/ui/phone-layout.ts`, the one place that decides), the same panels and stores are arranged for a finger (`src/features/editor/components/phone/`): top bar, preview, transport, timeline, and one bottom row that opens every other panel as a sheet over the timeline. Held sideways, the preview sits beside the timeline.
 
-- **Touch:** controls answer over 44px. A tap selects, a drag moves only a selected clip, its grips trim, a drag anywhere else scrolls, two fingers zoom, a still press opens the clip's menu.
+- **Touch:** controls answer over 44px in both directions, by their size or by a larger target around a small mark (the track-size button, slider thumbs, the grip on the line between video and audio). The clips and that line are drawn to the timeline's own scale.
+- **Gestures on the timeline:** a tap selects; one finger scrolls, over a selected clip too; a selected clip's edges trim at once; two fingers zoom. A clip held still lifts (outline, shadow, a short vibration where there is one): move it, or let go for its menu. "Select more" in the clip bar makes taps add and remove clips, and the bar acts on all of them.
+- **Sheets:** one at a time. A sheet takes the whole work area while a field in it is typed in, and never changes size between a press and its click. The phone's Back closes a menu or dialog, then the sheet, when the editor is a page of its own; in a frame it adds nothing to the parent's history.
 - **Nothing on hover, right click or a key alone:** each has a visible button (the clip bar, the track name's menu, the media card's buttons).
 - **Sizing lives in `src/styles/phone.css`**, keyed on `html[data-phone-layout]`, so nothing of it reaches the desktop layout.
 
