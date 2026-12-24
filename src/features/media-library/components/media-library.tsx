@@ -627,7 +627,7 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
   )
 
   return (
-    <div ref={containerRef} className="h-full flex flex-col">
+    <div ref={containerRef} data-media-library className="h-full flex flex-col">
       {/* Header toolbar */}
       <div className="@container px-3 py-2 border-b border-border flex-shrink-0">
         <TooltipProvider>
