@@ -1,9 +1,68 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronDown, ChevronUp, X } from 'lucide-react'
 
 /** How far a finger drags the sheet's bar before it counts. */
 const SHEET_DRAG_PX = 40
+
+/** Long enough for the click a press ends in to land before the sheet moves. */
+const TYPING_SETTLE_MS = 120
+
+const TYPING_FIELD =
+  'textarea, [contenteditable="true"], input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"])'
+
+/**
+ * Whether a field in the sheet is being typed in. Focus moves at the start of a
+ * press, so the answer changes only once the press is over: a sheet that moved
+ * between press and click would put another control, or none, under the finger.
+ */
+function useTyping(open: boolean) {
+  const [typing, setTyping] = useState(false)
+  const inField = useRef(false)
+
+  useEffect(() => {
+    if (!open) return
+    let pressed = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const settle = () => {
+      clearTimeout(timer)
+      if (!pressed) timer = setTimeout(() => setTyping(inField.current), TYPING_SETTLE_MS)
+    }
+    const onDown = () => {
+      pressed = true
+      clearTimeout(timer)
+    }
+    const onUp = () => {
+      pressed = false
+      settle()
+    }
+    const listeners = [
+      ['pointerdown', onDown],
+      ['pointerup', onUp],
+      ['pointercancel', onUp],
+      ['focusin', settle],
+      ['focusout', settle],
+    ] as const
+    // Captured: a control may keep its own pointer events from bubbling.
+    for (const [name, listener] of listeners) window.addEventListener(name, listener, true)
+    return () => {
+      clearTimeout(timer)
+      for (const [name, listener] of listeners) window.removeEventListener(name, listener, true)
+      inField.current = false
+      setTyping(false)
+    }
+  }, [open])
+
+  return {
+    typing,
+    onFocusCapture: (event: FocusEvent<HTMLElement>) => {
+      inField.current = event.target.matches(TYPING_FIELD)
+    },
+    onBlurCapture: () => {
+      inField.current = false
+    },
+  }
+}
 
 interface PhoneSheetProps {
   open: boolean
@@ -32,7 +91,7 @@ export function PhoneSheet({
   const [choice, setChoice] = useState<{ title: string; expanded: boolean } | null>(null)
   const expanded = choice?.title === title ? choice.expanded : startsExpanded
   const setExpanded = (next: boolean) => setChoice({ title, expanded: next })
-  const [typing, setTyping] = useState(false)
+  const { typing, onFocusCapture, onBlurCapture } = useTyping(open)
   const dragStartY = useRef<number | null>(null)
   const isFull = expanded || typing
 
@@ -75,14 +134,8 @@ export function PhoneSheet({
         event.preventDefault()
         event.stopPropagation()
       }}
-      onFocusCapture={(event) =>
-        setTyping(
-          event.target.matches(
-            'textarea, [contenteditable="true"], input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"])',
-          ),
-        )
-      }
-      onBlurCapture={() => setTyping(false)}
+      onFocusCapture={onFocusCapture}
+      onBlurCapture={onBlurCapture}
     >
       <div
         className="phone-sheet-bar flex h-11 shrink-0 touch-none items-center border-b border-border pl-3"

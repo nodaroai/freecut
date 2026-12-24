@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vite-plus/test'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import '@/i18n'
 import { PhoneSheet } from './phone-sheet'
 
@@ -14,6 +14,8 @@ function renderSheet(open: boolean, onClose = vi.fn()) {
 }
 
 describe('PhoneSheet', () => {
+  afterEach(() => vi.useRealTimers())
+
   it('keeps its content but hides it while closed', () => {
     const { sheet } = renderSheet(false)
     expect(sheet.hidden).toBe(true)
@@ -36,10 +38,31 @@ describe('PhoneSheet', () => {
   })
 
   it('takes the whole work area while a field in it has the keyboard', () => {
+    vi.useFakeTimers()
     const { sheet } = renderSheet(true)
-    fireEvent.focus(screen.getByLabelText('field'))
+    const settle = () => act(() => vi.advanceTimersByTime(200))
+    fireEvent.focusIn(screen.getByLabelText('field'))
+    settle()
     expect(sheet.dataset.expanded).toBe('true')
-    fireEvent.blur(screen.getByLabelText('field'))
+    fireEvent.focusOut(screen.getByLabelText('field'))
+    settle()
+    expect(sheet.dataset.expanded).toBeUndefined()
+  })
+
+  it('keeps its size from the press that leaves a field until it is over', () => {
+    vi.useFakeTimers()
+    const { sheet, bar } = renderSheet(true)
+    const field = screen.getByLabelText('field')
+    const settle = () => act(() => vi.advanceTimersByTime(200))
+    fireEvent.focusIn(field)
+    settle()
+    fireEvent.pointerDown(bar)
+    fireEvent.focusOut(field)
+    settle()
+    expect(sheet.dataset.expanded).toBe('true')
+    fireEvent.pointerUp(bar)
+    expect(sheet.dataset.expanded).toBe('true')
+    settle()
     expect(sheet.dataset.expanded).toBeUndefined()
   })
 
