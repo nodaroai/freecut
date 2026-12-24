@@ -1,0 +1,24 @@
+{
+  "phone": {
+    "split": "Teilen",
+    "duplicate": "Duplizieren",
+    "more": "Mehr",
+    "clipActions": "Ausgewählter Clip",
+    "deselect": "Auswahl aufheben",
+    "splitHint": "Bewege den Abspielkopf über den ausgewählten Clip, um ihn zu teilen.",
+    "panels": "Bereiche",
+    "expandPanel": "Bereich vergrößern",
+    "shrinkPanel": "Bereich verkleinern",
+    "closePanel": "Bereich schließen",
+    "trackOptions": "{{name}}: Spuroptionen",
+    "mediaActions": "{{name}}: weitere Aktionen",
+    "emptyTitle": "Tippe auf Medien, um den ersten Clip hinzuzufügen",
+    "emptyHint": "Drücke dann auf Wiedergabe, um ihn hier anzusehen.",
+    "selectMore": "Mehr auswählen",
+    "transitionTap": "Tippe auf einen Übergang, um ihn am Schnitt dieses Clips einzufügen.",
+    "transitionUnavailable": "Hier passt kein Übergang: {{reason}}.",
+    "transitionNeedsCut": "Lege einen weiteren Clip direkt neben diesen und tippe dann auf einen Übergang.",
+    "transitionSelectSingle": "Wähle einen einzelnen Video- oder Bildclip und tippe dann auf einen Übergang.",
+    "transitionSelectClip": "Tippe zuerst in der Timeline auf einen Video- oder Bildclip, dann auf einen Übergang."
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "phone": {
+    "split": "分割",
+    "duplicate": "复制",
+    "more": "更多",
+    "clipActions": "所选片段",
+    "deselect": "取消选择",
+    "splitHint": "将播放头移到所选片段上即可分割。",
+    "panels": "面板",
+    "expandPanel": "展开面板",
+    "shrinkPanel": "收起面板",
+    "closePanel": "关闭面板",
+    "trackOptions": "{{name}}：轨道选项",
+    "mediaActions": "{{name}}：更多操作",
+    "emptyTitle": "点按“媒体”添加第一个片段",
+    "emptyHint": "然后按播放在此观看。",
+    "selectMore": "多选",
+    "transitionTap": "点按一个转场，将其添加到此片段的剪辑点。",
+    "transitionUnavailable": "此处无法添加转场：{{reason}}。",
+    "transitionNeedsCut": "请将另一个片段紧挨着此片段放置，然后点按转场。",
+    "transitionSelectSingle": "请只选择一个视频或图片片段，然后点按转场。",
+    "transitionSelectClip": "请先点按时间轴中的视频或图片片段，再点按转场。"
+  }
+}

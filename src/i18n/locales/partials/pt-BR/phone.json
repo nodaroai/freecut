@@ -1,0 +1,24 @@
+{
+  "phone": {
+    "split": "Dividir",
+    "duplicate": "Duplicar",
+    "more": "Mais",
+    "clipActions": "Clipe selecionado",
+    "deselect": "Desmarcar",
+    "splitHint": "Mova o cursor de reprodução para cima do clipe selecionado para dividi-lo.",
+    "panels": "Painéis",
+    "expandPanel": "Aumentar o painel",
+    "shrinkPanel": "Diminuir o painel",
+    "closePanel": "Fechar o painel",
+    "trackOptions": "{{name}}: opções da faixa",
+    "mediaActions": "{{name}}: mais ações",
+    "emptyTitle": "Toque em Mídia para adicionar o primeiro clipe",
+    "emptyHint": "Depois toque em reproduzir para assistir aqui.",
+    "selectMore": "Selecionar mais",
+    "transitionTap": "Toque em uma transição para colocá-la no corte deste clipe.",
+    "transitionUnavailable": "Nenhuma transição cabe aqui: {{reason}}.",
+    "transitionNeedsCut": "Coloque outro clipe bem ao lado deste e toque em uma transição.",
+    "transitionSelectSingle": "Selecione um único clipe de vídeo ou imagem e toque em uma transição.",
+    "transitionSelectClip": "Toque primeiro em um clipe de vídeo ou imagem na linha do tempo e depois em uma transição."
+  }
+}

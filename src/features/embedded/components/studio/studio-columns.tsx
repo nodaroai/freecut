@@ -108,9 +108,10 @@ export function StudioScopesColumn() {
 
 /**
  * The room kept for the parent's side panel, as wide as it asked while it is
- * open; its rect goes to the parent so its panel sits exactly on it.
+ * open; its rect goes to the parent so its panel sits exactly on it. `fill`
+ * takes all the room it is in instead (the phone layout).
  */
-export function StudioSideSlot() {
+export function StudioSideSlot({ fill = false }: { fill?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   const sideOpen = useStudioStore((s) => s.sideOpen)
   const sideWidth = useStudioStore((s) => s.sideWidth)
@@ -157,8 +158,8 @@ export function StudioSideSlot() {
   return (
     <div
       ref={ref}
-      className="nodaro-studio-side"
-      style={{ width: sideOpen ? sideWidth : 0 }}
+      className={fill ? 'h-full' : 'nodaro-studio-side'}
+      style={{ width: sideOpen ? (fill ? '100%' : sideWidth) : 0 }}
       aria-hidden="true"
     />
   )

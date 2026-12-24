@@ -10,7 +10,11 @@ import {
   useTransitionsStore,
 } from '@/features/editor/deps/timeline-store'
 import { useSelectionStore } from '@/shared/state/selection'
-import { resolveTransitionTargetFromSelection } from '@/features/editor/deps/timeline-utils'
+import {
+  getSelectedPictureId,
+  resolveTransitionTargetFromSelection,
+} from '@/features/editor/deps/timeline-utils'
+import { usePhoneLayout } from '@/shared/ui/phone-layout'
 import type {
   WipeDirection,
   SlideDirection,
@@ -166,7 +170,13 @@ export const TransitionsPanel = memo(function TransitionsPanel() {
   // Get selection
   const selectedItemIds = useSelectionStore((s) => s.selectedItemIds)
   const selectionCount = selectedItemIds.length
-  const selectedId = selectionCount === 1 ? selectedItemIds[0] : null
+  // A finger has no drag to a cut, and a tap selects a clip with its sound.
+  const isPhone = usePhoneLayout()
+  const selectedId = isPhone
+    ? getSelectedPictureId(items, selectedItemIds)
+    : selectionCount === 1
+      ? selectedItemIds[0]
+      : null
 
   const adjacentInfo = useMemo(() => {
     if (!selectedId) return null
@@ -219,8 +229,9 @@ export const TransitionsPanel = memo(function TransitionsPanel() {
       const { transitions: currentTransitions } = useTransitionsStore.getState()
       const { fps: currentFps } = useTimelineSettingsStore.getState()
       const currentSelectedIds = useSelectionStore.getState().selectedItemIds
+      const pictureId = isPhone ? getSelectedPictureId(currentItems, currentSelectedIds) : null
       const info = resolveTransitionTargetFromSelection({
-        selectedItemIds: currentSelectedIds,
+        selectedItemIds: pictureId ? [pictureId] : currentSelectedIds,
         items: currentItems,
         transitions: currentTransitions,
         timelineFps: currentFps,
@@ -249,7 +260,7 @@ export const TransitionsPanel = memo(function TransitionsPanel() {
         )
       }
     },
-    [],
+    [isPhone],
   )
 
   const hasValidClickTarget = !!adjacentInfo && (adjacentInfo.hasExisting || adjacentInfo.canApply)
@@ -261,7 +272,19 @@ export const TransitionsPanel = memo(function TransitionsPanel() {
         <div className="flex items-start gap-2 text-xs">
           <Info className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0 mt-0.5" />
           <div className="text-muted-foreground leading-relaxed">
-            {hasValidClickTarget ? (
+            {isPhone ? (
+              <span className={hasValidClickTarget ? 'text-primary' : undefined}>
+                {hasValidClickTarget
+                  ? t('phone.transitionTap')
+                  : adjacentInfo?.reason
+                    ? t('phone.transitionUnavailable', { reason: adjacentInfo.reason })
+                    : selectedId
+                      ? t('phone.transitionNeedsCut')
+                      : selectionCount > 0
+                        ? t('phone.transitionSelectSingle')
+                        : t('phone.transitionSelectClip')}
+              </span>
+            ) : hasValidClickTarget ? (
               <span className="text-primary">{t('editor.transitions.hintClickToApply')}</span>
             ) : adjacentInfo?.reason ? (
               <span>

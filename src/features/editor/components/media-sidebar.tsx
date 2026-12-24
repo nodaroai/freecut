@@ -5,7 +5,6 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  Film,
   Layers,
   Type,
   Square,
@@ -14,12 +13,7 @@ import {
   Star,
   Hexagon,
   Heart,
-  Pentagon,
-  Blend,
   Pen,
-  Captions,
-  Sticker,
-  WandSparkles,
 } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
 import { Button } from '@/components/ui/button'
@@ -44,6 +38,7 @@ import {
 } from '@/features/editor/deps/media-library'
 import { importTranscriptEditorPanel } from '@/features/editor/deps/timeline-panels'
 import { LottieBrowserPanel } from '@/features/editor/deps/lottie-browser'
+import { MEDIA_SIDEBAR_TABS } from './media-sidebar-tabs'
 import { TransitionsPanel } from './transitions-panel'
 import {
   createDefaultGradientItem,
@@ -289,12 +284,18 @@ const TEXT_TEMPLATE_GROUPS: ReadonlyArray<{
 const DEFAULT_TEXT_TEMPLATE_LABEL = 'Text'
 const ADD_TEXT_TEMPLATE_LABEL = 'Add Text'
 
-export const MediaSidebar = memo(function MediaSidebar() {
+interface MediaSidebarProps {
+  /** `sheet`: only the active tab's panel, as wide as what holds it, for the phone layout. */
+  surface?: 'sidebar' | 'sheet'
+}
+
+export const MediaSidebar = memo(function MediaSidebar({ surface = 'sidebar' }: MediaSidebarProps) {
+  const inSheet = surface === 'sheet'
   const { t } = useTranslation()
   const editorDensity = useSettingsStore((s) => s.editorDensity)
   const editorLayout = getEditorLayout(editorDensity)
   // Use granular selectors - Zustand v5 best practice
-  const leftSidebarOpen = useEditorStore((s) => s.leftSidebarOpen)
+  const leftSidebarOpen = useEditorStore((s) => s.leftSidebarOpen) || inSheet
   const toggleLeftSidebar = useEditorStore((s) => s.toggleLeftSidebar)
   const mediaFullColumn = useEditorStore((s) => s.mediaFullColumn)
   const toggleMediaFullColumn = useEditorStore((s) => s.toggleMediaFullColumn)
@@ -538,16 +539,10 @@ export const MediaSidebar = memo(function MediaSidebar() {
   }, [])
 
   // Category items for the vertical nav
-  const categories = [
-    { id: 'media' as const, icon: Film, label: t('editor.mediaSidebar.media') },
-    { id: 'text' as const, icon: Type, label: t('editor.mediaSidebar.text') },
-    { id: 'shapes' as const, icon: Pentagon, label: t('editor.mediaSidebar.shapes') },
-    { id: 'effects' as const, icon: Layers, label: t('editor.mediaSidebar.effects') },
-    { id: 'transitions' as const, icon: Blend, label: t('editor.mediaSidebar.transitions') },
-    { id: 'lottie' as const, icon: Sticker, label: t('lottieBrowser.tabLabel') },
-    { id: 'transcript' as const, icon: Captions, label: t('transcript.tabLabel') },
-    { id: 'ai' as const, icon: WandSparkles, label: t('editor.mediaSidebar.ai') },
-  ]
+  const categories = MEDIA_SIDEBAR_TABS
+  useEffect(() => {
+    if (inSheet && activeTab === 'effects') triggerPreviews()
+  }, [activeTab, inSheet, triggerPreviews])
 
   const shouldSuppressGeneratedItemClick = useCallback(() => {
     if (!suppressGeneratedItemClickRef.current) {
@@ -589,10 +584,17 @@ export const MediaSidebar = memo(function MediaSidebar() {
   }, [])
 
   return (
-    <div className="flex h-full flex-shrink-0" data-editor-pane="media">
+    <div
+      className={`flex h-full flex-shrink-0 ${inSheet ? 'w-full' : ''}`}
+      data-editor-pane="media"
+    >
       {/* Vertical Category Bar */}
       <div
-        className="panel-header border-r border-border flex flex-col items-center flex-shrink-0"
+        className={
+          inSheet
+            ? 'hidden'
+            : 'panel-header border-r border-border flex flex-col items-center flex-shrink-0'
+        }
         style={{ width: EDITOR_LAYOUT_CSS_VALUES.sidebarRailWidth }}
       >
         {/* Header row - aligned with content panel header */}
@@ -624,7 +626,7 @@ export const MediaSidebar = memo(function MediaSidebar() {
 
         {/* Category Icons */}
         <div className="flex flex-col gap-1 py-1.5">
-          {categories.map(({ id, icon: Icon, label }) => (
+          {categories.map(({ id, icon: Icon, labelKey }) => (
             <button
               key={id}
               onClick={() => {
@@ -644,7 +646,7 @@ export const MediaSidebar = memo(function MediaSidebar() {
                     : 'text-muted-foreground hover:text-foreground hover:bg-secondary/50'
                 }
               `}
-              data-tooltip={label}
+              data-tooltip={t(labelKey)}
               data-tooltip-side="right"
               data-presence-target={`rail.${id}`}
             >
@@ -663,9 +665,11 @@ export const MediaSidebar = memo(function MediaSidebar() {
           a touch faster than open (exit < entrance). During a resize-drag we snap
           (duration 0) so width tracks the pointer instead of easing behind it. */}
       <motion.div
-        className="panel-bg border-r border-border overflow-hidden relative"
+        className={`panel-bg overflow-hidden relative ${
+          inSheet ? 'w-full' : 'border-r border-border'
+        }`}
         initial={false}
-        animate={{ width: leftSidebarOpen ? sidebarWidth : 0 }}
+        animate={{ width: inSheet ? '100%' : leftSidebarOpen ? sidebarWidth : 0 }}
         transition={
           isResizingRef.current || prefersReducedMotion
             ? { duration: 0 }
@@ -681,17 +685,21 @@ export const MediaSidebar = memo(function MediaSidebar() {
             establishes is harmless. */}
         <div
           className="h-full min-h-0 flex flex-col"
-          style={{ width: sidebarWidth, transform: 'translateZ(0)' }}
-          inert={contentInert}
+          style={{ width: inSheet ? '100%' : sidebarWidth, transform: 'translateZ(0)' }}
+          inert={contentInert && !inSheet}
         >
           <>
             {/* Panel Header — sits with the tab content */}
             <div
-              className="flex items-center justify-between px-3 border-b border-border flex-shrink-0"
+              className={
+                inSheet
+                  ? 'hidden'
+                  : 'flex items-center justify-between px-3 border-b border-border flex-shrink-0'
+              }
               style={{ height: EDITOR_LAYOUT_CSS_VALUES.sidebarHeaderHeight }}
             >
               <span className="text-sm font-medium text-foreground">
-                {categories.find((c) => c.id === activeTab)?.label}
+                {t(categories.find((c) => c.id === activeTab)?.labelKey ?? '')}
               </span>
               <Button
                 variant="ghost"
@@ -1176,7 +1184,7 @@ export const MediaSidebar = memo(function MediaSidebar() {
           </>
         </div>
         {/* Resize Handle */}
-        {leftSidebarOpen && (
+        {leftSidebarOpen && !inSheet && (
           <div
             data-resize-handle
             onMouseDown={handleResizeStart}

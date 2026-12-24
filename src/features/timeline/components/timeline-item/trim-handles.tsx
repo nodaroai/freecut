@@ -151,6 +151,7 @@ export const TrimHandles = memo(function TrimHandles({
               startCursorClass,
               showLeftHandle ? 'opacity-100' : 'opacity-0 pointer-events-none',
             )}
+            data-trim-handle="start"
             onMouseDown={(e) => onTrimStart(e, 'start')}
           >
             {/* Halo visuals — only during hover; active operations use external overlay */}
@@ -210,6 +211,7 @@ export const TrimHandles = memo(function TrimHandles({
               endCursorClass,
               showRightHandle ? 'opacity-100' : 'opacity-0 pointer-events-none',
             )}
+            data-trim-handle="end"
             onMouseDown={(e) => onTrimStart(e, 'end')}
           >
             {!activeEdges && (

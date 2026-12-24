@@ -1,5 +1,6 @@
 import { TRANSITION_CONFIGS, type Transition } from '@/types/transition'
 import type { TimelineItem } from '@/types/timeline'
+import { getLinkedItemIds } from './linked-items'
 import { areFramesAligned, getMaxTransitionDurationForHandles } from './transition-utils'
 
 export interface ResolvedTransitionTarget {
@@ -178,6 +179,19 @@ export function resolveTransitionTargetForEdge(params: {
         timelineFps,
       )
     : null
+}
+
+/**
+ * The one picture a selection stands for: a clip alone, or a clip selected
+ * together with the sound linked to it. Null when it holds more than that.
+ */
+export function getSelectedPictureId(items: TimelineItem[], selectedItemIds: string[]) {
+  const selected = new Set(selectedItemIds)
+  const pictures = items.filter((item) => selected.has(item.id) && isTransitionableItem(item))
+  const picture = pictures[0]
+  if (!picture || pictures.length > 1) return null
+  const linked = new Set(getLinkedItemIds(items, picture.id))
+  return selectedItemIds.every((id) => id === picture.id || linked.has(id)) ? picture.id : null
 }
 
 export function resolveTransitionTargetFromSelection(params: {

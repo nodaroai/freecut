@@ -24,11 +24,15 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 
+import { usePhoneLayout } from '@/shared/ui/phone-layout'
 import { GRID_MIN_SIZE_PX, GRID_GAP_BY_SIZE } from './media-grid-constants'
 import {
   showMediaFilePicker,
   getSupportedMediaFormatLabels,
 } from '@/features/media-library/utils/media-file-picker'
+
+/** Room on a card for two finger-sized buttons under its picture. */
+const PHONE_CARD_MIN_PX = 140
 
 interface MediaGridProps {
   onMediaSelect?: (mediaId: string) => void
@@ -70,6 +74,7 @@ const MediaGridBase = memo(function MediaGridBase({
   const deleteMedia = useMediaLibraryStore((s) => s.deleteMedia)
   const deleteMediaBatch = useMediaLibraryStore((s) => s.deleteMediaBatch)
   const relinkMedia = useMediaLibraryStore((s) => s.relinkMedia)
+  const isPhone = usePhoneLayout()
   const importMedia = useMediaLibraryStore((s) => s.importMedia)
   const setSourcePreviewMediaId = useEditorStore((s) => s.setSourcePreviewMediaId)
   const selectedMediaIdSet = useMemo(() => new Set(selectedMediaIds), [selectedMediaIds])
@@ -282,7 +287,7 @@ const MediaGridBase = memo(function MediaGridBase({
           style={
             layout === 'grid'
               ? {
-                  gridTemplateColumns: `repeat(auto-fill, minmax(min(${GRID_MIN_SIZE_PX[itemSize] ?? GRID_MIN_SIZE_PX[3]}px, 100%), 1fr))`,
+                  gridTemplateColumns: `repeat(auto-fill, minmax(min(${Math.max(GRID_MIN_SIZE_PX[itemSize] ?? GRID_MIN_SIZE_PX[3]!, isPhone ? PHONE_CARD_MIN_PX : 0)}px, 100%), 1fr))`,
                 }
               : undefined
           }

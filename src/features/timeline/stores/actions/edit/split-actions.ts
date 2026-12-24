@@ -66,14 +66,24 @@ export function splitItem(
 
 /**
  * Split every item crossing a timeline frame in a single undo operation.
- * Used by playhead-based "split across all tracks" shortcuts.
+ * Used by playhead-based "split across all tracks" shortcuts, and with `itemIds`
+ * to split only those.
  */
-export function splitAllItemsAtFrame(splitFrame: number): number {
+export function splitAllItemsAtFrame(splitFrame: number, itemIds?: readonly string[]): number {
   const items = useItemsStore.getState().items
   const overlappingItemIds = items
-    .filter((item) => splitFrame > item.from && splitFrame < item.from + item.durationInFrames)
+    .filter(
+      (item) =>
+        (!itemIds || itemIds.includes(item.id)) &&
+        splitFrame > item.from &&
+        splitFrame < item.from + item.durationInFrames,
+    )
     .map((item) => item.id)
-  const anchorIds = getUniqueLinkedItemAnchorIds(items, overlappingItemIds)
+  // Clips chosen one by one are each split; with linked selection off, a linked partner does not stand for them.
+  const anchorIds =
+    itemIds && !isLinkedSelectionEnabled()
+      ? overlappingItemIds
+      : getUniqueLinkedItemAnchorIds(items, overlappingItemIds)
 
   if (anchorIds.length === 0) return 0
 
