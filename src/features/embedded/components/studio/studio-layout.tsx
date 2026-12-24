@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { useEditorStore } from '../../deps/studio-contract'
 import { useCompareStore } from '../../stores/compare-store'
 import { useStudioStore } from '../../stores/studio-store'
+import { usePhoneLayout } from '@/shared/ui/phone-layout'
 import { watchActivity } from './activity-log'
 import { followNewLanes } from './lane-follow'
 import { StudioStatusBar, StudioTimecode } from './studio-bars'
@@ -24,7 +25,9 @@ export function StudioLayout() {
   const on = useStudioStore((s) => s.on)
   // Laid out for the Edit workspace only: Color and Motion keep the editor's own layout.
   const editing = useEditorStore((s) => s.workspace === 'edit')
-  return on && editing ? <StudioMounted /> : null
+  // A phone keeps the phone layout; its bars carry the parent's buttons and slot (phone-studio).
+  const isPhone = usePhoneLayout()
+  return on && editing && !isPhone ? <StudioMounted /> : null
 }
 
 function StudioMounted() {
