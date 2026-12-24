@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from 'react'
+import { useEffect, useRef, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 
 type MouseEventName = 'mousedown' | 'mousemove' | 'mouseup' | 'click' | 'dblclick' | 'contextmenu'
 type Point = Pick<Touch, 'clientX' | 'clientY'>
@@ -8,7 +8,12 @@ type Point = Pick<Touch, 'clientX' | 'clientY'>
  * mousemove and mouseup on the window). These helpers play a finger's gesture
  * as that same mouse sequence, so a touch runs the code a mouse does.
  */
-export function dispatchMouse(target: EventTarget, name: MouseEventName, at: Point): void {
+export function dispatchMouse(
+  target: EventTarget,
+  name: MouseEventName,
+  at: Point,
+  modifiers: Pick<MouseEventInit, 'ctrlKey'> = {},
+): void {
   target.dispatchEvent(
     new MouseEvent(name, {
       bubbles: true,
@@ -19,6 +24,7 @@ export function dispatchMouse(target: EventTarget, name: MouseEventName, at: Poi
       detail: name === 'dblclick' ? 2 : 1,
       clientX: at.clientX,
       clientY: at.clientY,
+      ...modifiers,
     }),
   )
 }
@@ -45,6 +51,30 @@ export function beginMouseDrag(target: EventTarget, at: Point): MouseDrag {
       open = false
       dispatchMouse(document, 'mouseup', next ?? last)
     },
+  }
+}
+
+/**
+ * Handlers for one element a finger drags from the moment it lands, played as
+ * the mouse drag it already answers. It needs `touch-action: none`. A mouse is
+ * left to its own events.
+ */
+export function useTouchDragHandle() {
+  const drag = useRef<MouseDrag | null>(null)
+  const end = (event: ReactPointerEvent) => {
+    drag.current?.end(event)
+    drag.current = null
+  }
+  return {
+    onPointerDown: (event: ReactPointerEvent) => {
+      if (event.pointerType !== 'touch' || !event.isPrimary) return
+      event.preventDefault()
+      event.currentTarget.setPointerCapture(event.pointerId)
+      drag.current = beginMouseDrag(event.currentTarget, event)
+    },
+    onPointerMove: (event: ReactPointerEvent) => drag.current?.move(event),
+    onPointerUp: end,
+    onPointerCancel: end,
   }
 }
 

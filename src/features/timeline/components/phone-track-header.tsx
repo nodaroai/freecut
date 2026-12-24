@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Lock, PowerOff, Radio } from 'lucide-react'
 import {
@@ -51,12 +52,20 @@ export function PhoneTrackHeader({
 }: PhoneTrackHeaderProps) {
   const { t } = useTranslation()
   const disabled = isTrackDisabled(track)
+  const [open, setOpen] = useState(false)
+  const changeOpen = (next: boolean) => {
+    setOpen(next)
+    if (next) onSelect()
+  }
 
   return (
-    <DropdownMenu onOpenChange={(open) => open && onSelect()}>
+    <DropdownMenu open={open} onOpenChange={changeOpen}>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
+          // The menu's own trigger opens on touch-down, which a swipe starts with too.
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={() => changeOpen(!open)}
           data-track-id={track.id}
           data-track-kind={track.kind ?? 'video'}
           data-track-disabled={disabled ? 'true' : undefined}

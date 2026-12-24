@@ -1,6 +1,10 @@
 import { useRef } from 'react'
 import { act, fireEvent, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import type { VideoItem } from '@/types/timeline'
+import { useSelectionStore } from '@/shared/state/selection'
+import { useItemsStore } from '../stores/items-store'
+import { usePhoneMultiSelectStore } from '../stores/phone-multi-select-store'
 import { useTimelineTouch } from './use-timeline-touch'
 
 const events: string[] = []
@@ -11,13 +15,17 @@ function Harness() {
   useTimelineTouch(ref, onPinch)
   const log = (part: string) => ({
     onMouseDown: () => events.push(`${part} down`),
-    onClick: () => events.push(`${part} click`),
+    onClick: (event: { ctrlKey: boolean }) =>
+      events.push(`${part} ${event.ctrlKey ? 'ctrl ' : ''}click`),
     onContextMenu: () => events.push(`${part} menu`),
   })
   return (
     <div ref={ref}>
-      <div data-testid="clip" data-timeline-item data-item-id="a" data-selected {...log('clip')} />
+      <div data-testid="clip" data-timeline-item data-item-id="a" data-selected {...log('clip')}>
+        <div data-trim-handle="end" {...log('trim')} />
+      </div>
       <div data-testid="other" data-timeline-item data-item-id="b" {...log('other')} />
+      <div data-testid="empty" {...log('empty')} />
     </div>
   )
 }
@@ -44,7 +52,23 @@ function setup() {
   const other = view.getByTestId('other')
   clip.getBoundingClientRect = () => new DOMRect(100, 100, 200, 60)
   other.getBoundingClientRect = () => new DOMRect(400, 100, 200, 60)
-  return { clip, other }
+  return { clip, other, empty: view.getByTestId('empty') }
+}
+
+const clipItem = (id: string, from: number): VideoItem => ({
+  id,
+  type: 'video',
+  trackId: 'track-1',
+  from,
+  durationInFrames: 60,
+  label: id,
+  src: `${id}.mp4`,
+})
+
+/** Hold a finger on `element` until it has picked the clip up. */
+function hold(element: Element, x: number) {
+  fireEvent.touchStart(element, { touches: [at(x, 120)] })
+  act(() => vi.advanceTimersByTime(600))
 }
 
 describe('useTimelineTouch', () => {
@@ -53,8 +77,13 @@ describe('useTimelineTouch', () => {
     onPinch.mockClear()
     vi.useFakeTimers()
     setPhone(true)
+    useItemsStore.getState().setItems([clipItem('a', 0), clipItem('b', 100)])
+    useSelectionStore.getState().selectItems(['a'])
   })
   afterEach(() => {
+    usePhoneMultiSelectStore.getState().setActive(false)
+    useSelectionStore.getState().clearSelection()
+    useItemsStore.getState().setItems([])
     vi.useRealTimers()
     vi.unstubAllGlobals()
   })
@@ -65,17 +94,43 @@ describe('useTimelineTouch', () => {
     expect(events).toEqual(['other click'])
   })
 
-  it('drags a selected clip and leaves a drag on any other to the scroll', () => {
+  it('leaves a drag to the scroll, over a selected clip too', () => {
     const { clip, other } = setup()
     touch(clip, [at(200, 120), at(230, 120)])
     touch(other, [at(450, 120), at(480, 120)])
+    expect(events).toEqual([])
+  })
+
+  it("trims from a selected clip's edge at once", () => {
+    const { clip } = setup()
+    touch(clip, [at(297, 120), at(270, 120)])
+    expect(events[0]).toBe('trim down')
+  })
+
+  it('lifts a held clip, then moves it with the finger', () => {
+    const { clip } = setup()
+    hold(clip, 200)
+    expect(clip.hasAttribute('data-touch-lifted')).toBe(true)
+    expect(events).toEqual([])
+    fireEvent.touchMove(clip, { touches: [at(230, 120)] })
+    expect(events).toEqual(['clip down'])
+    fireEvent.touchEnd(clip, { touches: [], changedTouches: [at(230, 120)] })
+    expect(clip.hasAttribute('data-touch-lifted')).toBe(false)
     expect(events).toEqual(['clip down'])
   })
 
-  it('opens the menu of a clip held still, and reads nothing into the lift', () => {
+  it('adds to the selection with a tap while selecting more', () => {
+    const { other, empty } = setup()
+    usePhoneMultiSelectStore.getState().setActive(true)
+    touch(other, [at(450, 120)])
+    touch(empty, [at(700, 120)])
+    expect(events).toEqual(['other ctrl click'])
+  })
+
+  it('opens the menu of a clip held still, once it is let go', () => {
     const { other } = setup()
-    fireEvent.touchStart(other, { touches: [at(450, 120)] })
-    act(() => vi.advanceTimersByTime(600))
+    hold(other, 450)
+    expect(events).toEqual([])
     fireEvent.touchEnd(other, { touches: [], changedTouches: [at(450, 120)] })
     expect(events).toEqual(['other menu'])
   })

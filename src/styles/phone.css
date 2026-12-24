@@ -263,6 +263,33 @@ html[data-phone-layout] [data-timeline-scroll-container] {
   -webkit-touch-callout: none;
 }
 
+/* The line between video and audio has a grip beside it, among the track names. */
+html[data-phone-layout] [data-track-section-divider='grip'] {
+  inset: -20.5px 3px;
+  touch-action: none;
+}
+
+html[data-phone-layout] [data-track-section-divider='grip']::after {
+  position: absolute;
+  inset: 50% 0 auto;
+  width: 24px;
+  height: 4px;
+  margin-inline: auto;
+  border-radius: 2px;
+  background: var(--muted-foreground);
+  content: '';
+  transform: translateY(-50%);
+}
+
+/* A clip held long enough to be moved. */
+html[data-phone-layout] [data-timeline-item][data-touch-lifted] {
+  z-index: 50 !important;
+  outline: 2px solid var(--primary);
+  box-shadow: 0 6px 16px oklch(0 0 0 / 0.6);
+  filter: brightness(1.2);
+  translate: 0 -4px;
+}
+
 /* A selected clip shows both its trim grips; there is no hover to reveal them. */
 html[data-phone-layout] [data-timeline-item][data-selected] [data-trim-handle] {
   z-index: 20;

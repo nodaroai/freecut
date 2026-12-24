@@ -972,7 +972,7 @@ export const Timeline = memo(function Timeline({ duration, onOpenProperties }: T
           {/* Tracks label with controls */}
           <div
             className={`flex items-center border-b border-border bg-secondary/20 flex-shrink-0 ${
-              isPhone ? 'justify-center' : 'justify-between px-3'
+              isPhone ? 'relative z-10 justify-center' : 'justify-between px-3'
             }`}
             style={{ height: EDITOR_LAYOUT_CSS_VALUES.timelineTracksHeaderHeight }}
           >
@@ -984,7 +984,8 @@ export const Timeline = memo(function Timeline({ duration, onOpenProperties }: T
                   size="icon"
                   className={
                     isPhone
-                      ? 'relative h-full w-11 after:absolute after:-inset-y-1.5 after:inset-x-0'
+                      ? // The bar is as low as the ruler beside it: its button reaches below.
+                        'relative h-full w-11 after:absolute after:inset-x-0 after:-bottom-2.5 after:top-0'
                       : 'h-6 w-6'
                   }
                   aria-label={t('timeline.trackSize.label')}
@@ -1080,7 +1081,7 @@ export const Timeline = memo(function Timeline({ duration, onOpenProperties }: T
                     dropIndicatorLocalIndex: videoDropIndicatorIndex,
                     firstTrackFrame: 'with-top-divider',
                   })}
-                  <TrackSectionDivider onMouseDown={handleSectionDividerMouseDown} />
+                  <TrackSectionDivider onMouseDown={handleSectionDividerMouseDown} grip={isPhone} />
                   {renderTrackHeadersSection(audioTracks, {
                     section: 'audio',
                     height: audioPaneHeight,

@@ -1,38 +1,50 @@
-import { memo, type ComponentType } from 'react'
+import { memo, useEffect, type ComponentType } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { Copy, MoreHorizontal, Settings2, SquareSplitHorizontal, Trash2, X } from 'lucide-react'
+import {
+  Copy,
+  ListChecks,
+  MoreHorizontal,
+  Settings2,
+  SquareSplitHorizontal,
+  Trash2,
+  X,
+} from 'lucide-react'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useSelectionStore } from '@/shared/state/selection'
 import { dispatchMouse } from '@/shared/ui/touch-mouse'
 import { useItemsStore } from '../stores/items-store'
+import { usePhoneMultiSelectStore } from '../stores/phone-multi-select-store'
 import {
   duplicateItems,
   removeItems,
   removeMarker,
   removeTransition,
-  splitItem,
+  splitAllItemsAtFrame,
 } from '../stores/timeline-actions'
 import { getDuplicatePositions } from '../utils/duplicate-positions'
-import { getUniqueLinkedItemAnchorIds } from '../utils/linked-items'
 
 function BarButton({
   icon: Icon,
   label,
   onClick,
   destructive = false,
+  pressed,
 }: {
   icon: ComponentType<{ className?: string }>
   label: string
   onClick: () => void
   destructive?: boolean
+  /** Set for a button that stays on. */
+  pressed?: boolean
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`flex h-full min-w-11 flex-[1_0_auto] flex-col items-center justify-center gap-0.5 whitespace-nowrap px-1 text-xs active:bg-secondary ${
-        destructive ? 'text-destructive' : 'text-foreground'
+      aria-pressed={pressed}
+      className={`flex h-full min-w-11 flex-[1_0_auto] flex-col items-center justify-center gap-0.5 whitespace-nowrap px-0.5 text-xs active:bg-secondary ${
+        destructive ? 'text-destructive' : pressed ? 'text-primary' : 'text-foreground'
       }`}
     >
       <Icon className="h-4 w-4 shrink-0" />
@@ -72,26 +84,32 @@ export const PhoneClipBar = memo(function PhoneClipBar({
   const selectedMarkerId = useSelectionStore((s) => s.selectedMarkerId)
   const clearSelection = useSelectionStore((s) => s.clearSelection)
   const hasClips = selectedItemIds.length > 0
+  const selectingMore = usePhoneMultiSelectStore((s) => s.active)
+  const setSelectingMore = usePhoneMultiSelectStore((s) => s.setActive)
+
+  // It lasts as long as there are selected clips to add to.
+  useEffect(() => {
+    if (!hasClips) return
+    return () => setSelectingMore(false)
+  }, [hasClips, setSelectingMore])
 
   const handleSplit = () => {
-    const { items } = useItemsStore.getState()
     const frame = usePlaybackStore.getState().currentFrame
-    const under = items.filter(
-      (item) =>
-        selectedItemIds.includes(item.id) &&
-        frame > item.from &&
-        frame < item.from + item.durationInFrames,
-    )
-    if (under.length === 0) {
+    const isUnderPlayhead = useItemsStore
+      .getState()
+      .items.some(
+        (item) =>
+          selectedItemIds.includes(item.id) &&
+          frame > item.from &&
+          frame < item.from + item.durationInFrames,
+      )
+    if (!isUnderPlayhead) {
       toast.info(t('phone.splitHint'))
       return
     }
-    for (const id of getUniqueLinkedItemAnchorIds(
-      items,
-      under.map((item) => item.id),
-    )) {
-      splitItem(id, frame)
-    }
+    splitAllItemsAtFrame(frame, selectedItemIds)
+    // A split keeps its clip's id on the first half: the whole selection stays.
+    useSelectionStore.getState().selectItems(selectedItemIds)
   }
 
   const handleDuplicate = () => {
@@ -126,6 +144,12 @@ export const PhoneClipBar = memo(function PhoneClipBar({
       </button>
       {hasClips && (
         <>
+          <BarButton
+            icon={ListChecks}
+            label={t('phone.selectMore')}
+            pressed={selectingMore}
+            onClick={() => setSelectingMore(!selectingMore)}
+          />
           <BarButton icon={SquareSplitHorizontal} label={t('phone.split')} onClick={handleSplit} />
           <BarButton icon={Copy} label={t('phone.duplicate')} onClick={handleDuplicate} />
         </>

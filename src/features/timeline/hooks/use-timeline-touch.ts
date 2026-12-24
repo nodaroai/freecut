@@ -1,35 +1,73 @@
 import { useEffect, useRef, type RefObject } from 'react'
 import { beginMouseDrag, dispatchMouse, type MouseDrag } from '@/shared/ui/touch-mouse'
 import { usePhoneLayout } from '@/shared/ui/phone-layout'
+import { useEditorStore } from '@/shared/state/editor'
+import { useSelectionStore } from '@/shared/state/selection'
+import { useItemsStore } from '../stores/items-store'
+import { usePhoneMultiSelectStore } from '../stores/phone-multi-select-store'
 import { useZoomStore } from '../stores/zoom-store'
+import { getLinkedItemIds } from '../utils/linked-items'
 import { getPinch, resolveTouchClipPart } from '../utils/timeline-touch-target'
 
 /** Finger wobble allowed before a press becomes a drag. */
 const DRAG_SLOP_PX = 6
-/** A press held still this long opens the clip's menu. */
+/** A press held still this long picks the clip up: let go for its menu, or move it. */
 const LONG_PRESS_MS = 480
 const DOUBLE_TAP_MS = 300
+const LIFT_VIBRATION_MS = 12
 /** The ruler answers a finger over a full 44 px, taller than it is drawn. */
 const RULER_REACH_PX = 44
 
 interface Press {
   target: Element
-  /** Where the mouse press goes once the finger moves; null leaves the browser to scroll. */
-  dragTarget: Element | null
+  clip: Element | null
+  /** An edge or a divider: it follows the finger at once. */
+  grip: Element | null
   startX: number
   startY: number
   moved: boolean
+  /** Held long enough for the clip's menu, or for moving it. */
+  held: boolean
+  /** The clips a held press has picked up. */
+  lifted: Element[]
 }
 
-function findClipDragTarget(container: Element, x: number, y: number): Element | null {
+/** The edge of a selected clip under a finger, else null. */
+function findTrimGrip(container: Element, x: number, y: number): Element | null {
   const selected = container.querySelectorAll<HTMLElement>('[data-timeline-item][data-selected]')
   for (const clip of selected) {
     const part = resolveTouchClipPart(clip.getBoundingClientRect(), x, y)
     if (!part) continue
-    if (part === 'body') return clip
-    return clip.querySelector(`[data-trim-handle="${part}"]`) ?? clip
+    return part === 'body' ? null : clip.querySelector(`[data-trim-handle="${part}"]`)
   }
   return null
+}
+
+/**
+ * Show that a held clip can now be moved, with whatever moves along with it: the
+ * selection it is in, else the clip and its linked sound. Empty on a locked track.
+ */
+function liftClips(container: Element, itemId: string): Element[] {
+  const { items, itemById, tracks } = useItemsStore.getState()
+  const trackId = itemById[itemId]?.trackId
+  if (!trackId || tracks.find((track) => track.id === trackId)?.locked) return []
+
+  const { selectedItemIds, selectItems } = useSelectionStore.getState()
+  let ids = selectedItemIds
+  if (!ids.includes(itemId)) {
+    const { linkedSelectionEnabled } = useEditorStore.getState()
+    ids = linkedSelectionEnabled ? getLinkedItemIds(items, itemId) : [itemId]
+    if (usePhoneMultiSelectStore.getState().active) {
+      ids = [...selectedItemIds, ...ids]
+      selectItems(ids)
+    }
+  }
+  const lifted = [...container.querySelectorAll<HTMLElement>('[data-timeline-item]')].filter(
+    (clip) => ids.includes(clip.dataset.itemId ?? ''),
+  )
+  for (const clip of lifted) clip.setAttribute('data-touch-lifted', '')
+  navigator.vibrate?.(LIFT_VIBRATION_MS)
+  return lifted
 }
 
 /** The playhead or the ruler under a finger, else null. */
@@ -45,11 +83,12 @@ function findScrubTarget(container: Element, target: Element, y: number): Elemen
 
 /**
  * Fingers on the timeline, in the phone layout only. A tap selects; a drag on a
- * selected clip moves it and one on its edges trims it; a drag on the ruler or
- * the playhead scrubs; two fingers zoom; any other drag is the browser's own
- * scroll. Each gesture is played as the mouse sequence the timeline already
- * handles, and the browser's own emulated mouse events are cancelled so they
- * leave no hover state behind.
+ * selected clip's edges trims it; a clip held still is picked up, to be moved or,
+ * let go where it is, to open its menu; a drag on the ruler or the playhead
+ * scrubs; two fingers zoom; any other drag, over a selected clip too, is the
+ * browser's own scroll. Each gesture is played as the mouse sequence the
+ * timeline already handles, and the browser's own emulated mouse events are
+ * cancelled so they leave no hover state behind.
  */
 export function useTimelineTouch(
   containerRef: RefObject<HTMLElement | null>,
@@ -81,15 +120,19 @@ export function useTimelineTouch(
       drag?.end(at)
       drag = null
     }
+    const endPress = () => {
+      clearTimeout(longPress)
+      for (const clip of press?.lifted ?? []) clip.removeAttribute('data-touch-lifted')
+      press = null
+    }
 
     const onStart = (event: TouchEvent) => {
       touching = true
-      clearTimeout(longPress)
+      endPress()
       const [first, second] = [event.touches[0], event.touches[1]]
       if (first && second) {
         event.preventDefault()
         endDrag()
-        press = null
         if (pinchDistance === null) useZoomStore.getState().beginZoomGesture()
         pinchDistance = getPinch(first, second).distance
         return
@@ -97,31 +140,32 @@ export function useTimelineTouch(
       if (!first) return
 
       const target = event.target as Element
-      press = {
-        target,
-        dragTarget: null,
-        startX: first.clientX,
-        startY: first.clientY,
-        moved: false,
-      }
-
       const scrubTarget = findScrubTarget(container, target, first.clientY)
       if (scrubTarget) {
         event.preventDefault()
-        press = null
         drag = beginMouseDrag(scrubTarget, first)
         return
       }
-      press.dragTarget =
-        target.closest('[data-track-section-divider]') ??
-        findClipDragTarget(container, first.clientX, first.clientY)
 
-      if (!target.closest('[data-item-id]')) return
-      const at = { clientX: first.clientX, clientY: first.clientY }
+      const started: Press = {
+        target,
+        clip: target.closest('[data-timeline-item]'),
+        grip:
+          target.closest('[data-track-section-divider]') ??
+          findTrimGrip(container, first.clientX, first.clientY),
+        startX: first.clientX,
+        startY: first.clientY,
+        moved: false,
+        held: false,
+        lifted: [],
+      }
+      press = started
+
+      const itemId = target.closest<HTMLElement>('[data-item-id]')?.dataset.itemId
+      if (!itemId) return
       longPress = setTimeout(() => {
-        // The finger has done its work: lifting it is no tap, moving it no drag.
-        press = null
-        dispatchMouse(target, 'contextmenu', at)
+        started.held = true
+        if (!started.grip) started.lifted = liftClips(container, itemId)
       }, LONG_PRESS_MS)
     }
 
@@ -142,14 +186,16 @@ export function useTimelineTouch(
         return
       }
       if (!press) return
-      if (press.dragTarget) event.preventDefault()
+      // Until the finger holds something, its move is the browser's, to scroll.
+      const dragTarget = press.grip ?? (press.lifted.length > 0 ? press.clip : null)
+      if (dragTarget) event.preventDefault()
       if (press.moved) return
       const distance = Math.hypot(first.clientX - press.startX, first.clientY - press.startY)
       if (distance < DRAG_SLOP_PX) return
       press.moved = true
       clearTimeout(longPress)
-      if (!press.dragTarget) return
-      drag = beginMouseDrag(press.dragTarget, { clientX: press.startX, clientY: press.startY })
+      if (!dragTarget) return
+      drag = beginMouseDrag(dragTarget, { clientX: press.startX, clientY: press.startY })
       drag.move(first)
     }
 
@@ -165,19 +211,28 @@ export function useTimelineTouch(
       if (drag) {
         event.preventDefault()
         endDrag(touch)
-        press = null
+        endPress()
         return
       }
       const ended = press
-      press = null
-      if (!ended || !touch || ended.moved) {
-        // No emulated click after a long press: it would close the menu just opened.
-        if (!ended) event.preventDefault()
+      endPress()
+      if (!ended || !touch || ended.moved) return
+      if (ended.held) {
+        // No emulated click either: it would close the menu just opened.
+        event.preventDefault()
+        dispatchMouse(ended.target, 'contextmenu', touch)
         return
       }
       // Controls drawn over the timeline keep the browser's own click.
       if (ended.target.closest('button, [role="menuitem"], input')) return
       event.preventDefault()
+      if (usePhoneMultiSelectStore.getState().active) {
+        // Only clips count: a tap beside them must not drop what was gathered.
+        if (ended.target.closest('[data-item-id], [data-timeline-density-bucket]')) {
+          dispatchMouse(ended.target, 'click', touch, { ctrlKey: true })
+        }
+        return
+      }
       dispatchMouse(ended.target, 'click', touch)
       const isDoubleTap =
         lastTap?.target === ended.target && event.timeStamp - lastTap.at < DOUBLE_TAP_MS
@@ -187,10 +242,16 @@ export function useTimelineTouch(
 
     const onCancel = () => {
       touching = false
-      clearTimeout(longPress)
       endPinch()
       endDrag()
-      press = null
+      endPress()
+    }
+
+    // A mounted clip menu has a long press of its own, which would open it under
+    // a finger that is about to move the clip; it stands down for a handled press.
+    const claimPress = (event: PointerEvent) => {
+      if (event.pointerType !== 'touch') return
+      if ((event.target as Element).closest('[data-item-id]')) event.preventDefault()
     }
 
     // The browser's own long press comes at its own moment, or never (iOS), and
@@ -201,6 +262,7 @@ export function useTimelineTouch(
       event.stopPropagation()
     }
 
+    container.addEventListener('pointerdown', claimPress, true)
     container.addEventListener('contextmenu', dropWhileTouching, true)
     container.addEventListener('mousemove', dropWhileTouching, true)
     container.addEventListener('touchstart', onStart, { passive: false })
@@ -209,6 +271,7 @@ export function useTimelineTouch(
     container.addEventListener('touchcancel', onCancel)
     return () => {
       onCancel()
+      container.removeEventListener('pointerdown', claimPress, true)
       container.removeEventListener('contextmenu', dropWhileTouching, true)
       container.removeEventListener('mousemove', dropWhileTouching, true)
       container.removeEventListener('touchstart', onStart)
