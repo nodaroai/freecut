@@ -185,12 +185,20 @@ function getClipHeader(items: HeaderItem[]) {
  * Shows TransitionPanel when a transition is selected, MarkerPanel when a marker
  * is selected, ClipPanel when clips are selected, CanvasPanel otherwise.
  */
-export const PropertiesSidebar = memo(function PropertiesSidebar() {
+interface PropertiesSidebarProps {
+  /** `sheet`: only the panel, as wide as what holds it, for the phone layout. */
+  surface?: 'sidebar' | 'sheet'
+}
+
+export const PropertiesSidebar = memo(function PropertiesSidebar({
+  surface = 'sidebar',
+}: PropertiesSidebarProps) {
+  const inSheet = surface === 'sheet'
   const { t } = useTranslation()
   const editorDensity = useSettingsStore((s) => s.editorDensity)
   const editorLayout = getEditorLayout(editorDensity)
   // Use granular selectors - Zustand v5 best practice
-  const rightSidebarOpen = useEditorStore((s) => s.rightSidebarOpen)
+  const rightSidebarOpen = useEditorStore((s) => s.rightSidebarOpen) || inSheet
   const toggleRightSidebar = useEditorStore((s) => s.toggleRightSidebar)
   const rightSidebarWidth = useEditorStore((s) => s.rightSidebarWidth)
   const setRightSidebarWidth = useEditorStore((s) => s.setRightSidebarWidth)
@@ -293,9 +301,11 @@ export const PropertiesSidebar = memo(function PropertiesSidebar() {
           tracks the pointer instead of easing behind it. */}
       <motion.div
         data-editor-pane="properties"
-        className="panel-bg border-l border-border shrink-0 relative h-full overflow-hidden"
+        className={`panel-bg shrink-0 relative h-full overflow-hidden ${
+          inSheet ? 'w-full' : 'border-l border-border'
+        }`}
         initial={false}
-        animate={{ width: rightSidebarOpen ? rightSidebarWidth : 0 }}
+        animate={{ width: inSheet ? '100%' : rightSidebarOpen ? rightSidebarWidth : 0 }}
         transition={
           isResizingRef.current || prefersReducedMotion
             ? { duration: 0 }
@@ -307,10 +317,17 @@ export const PropertiesSidebar = memo(function PropertiesSidebar() {
       >
         {/* Use Activity for React 19 performance optimization */}
         <Activity mode={contentVisible ? 'visible' : 'hidden'}>
-          <div className="h-full flex flex-col" style={{ width: rightSidebarWidth }}>
+          <div
+            className="h-full flex flex-col"
+            style={{ width: inSheet ? '100%' : rightSidebarWidth }}
+          >
             {/* Sidebar Header */}
             <div
-              className="flex items-center justify-between px-3 border-b border-border flex-shrink-0"
+              className={
+                inSheet
+                  ? 'hidden'
+                  : 'flex items-center justify-between px-3 border-b border-border flex-shrink-0'
+              }
               style={{ height: EDITOR_LAYOUT_CSS_VALUES.sidebarHeaderHeight }}
             >
               <div className="min-w-0 flex items-center gap-1">
@@ -415,7 +432,7 @@ export const PropertiesSidebar = memo(function PropertiesSidebar() {
           </div>
         </Activity>
         {/* Resize Handle */}
-        {rightSidebarOpen && (
+        {rightSidebarOpen && !inSheet && (
           <div
             onMouseDown={handleResizeStart}
             className="absolute top-0 left-0 w-1 h-full cursor-col-resize hover:bg-primary/50 active:bg-primary/50 transition-colors z-10"
