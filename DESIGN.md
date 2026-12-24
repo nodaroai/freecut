@@ -301,6 +301,14 @@ etc.). The playhead is the Signal Orange line. Selection and snap use orange
 inset/box shadows. Scrollbars are slim and graphite. This surface is allowed more
 density and more color than the rest of the app because the color is data.
 
+### Phone Layout
+
+Under 768px wide, or on a touch screen whose short side is under 500px (`src/shared/ui/phone-layout.ts`, the one place that decides), the same panels and stores are arranged for a finger (`src/features/editor/components/phone/`): top bar, preview, transport, timeline, and one bottom row that opens every other panel as a sheet over the timeline. Held sideways, the preview sits beside the timeline.
+
+- **Touch:** controls answer over 44px. A tap selects, a drag moves only a selected clip, its grips trim, a drag anywhere else scrolls, two fingers zoom, a still press opens the clip's menu.
+- **Nothing on hover, right click or a key alone:** each has a visible button (the clip bar, the track name's menu, the media card's buttons).
+- **Sizing lives in `src/styles/phone.css`**, keyed on `html[data-phone-layout]`, so nothing of it reaches the desktop layout.
+
 ## 6. Do's and Don'ts
 
 ### Do:
