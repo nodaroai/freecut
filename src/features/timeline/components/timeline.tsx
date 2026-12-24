@@ -23,6 +23,10 @@ import {
 import { Plus, Minus, Rows4, Rows3, Rows2, Check, Video, AudioLines } from 'lucide-react'
 import { CompositionBreadcrumbs } from './composition-breadcrumbs'
 import { SequenceTabs } from './sequence-tabs'
+import { PhoneClipBar } from './phone-clip-bar'
+import { PhoneTrackHeader } from './phone-track-header'
+import { useSequencesStore } from '../stores/sequences-store'
+import { usePhoneLayout } from '@/shared/ui/phone-layout'
 import { useCompositionNavigationStore } from '../stores/composition-navigation-store'
 import {
   trackDropIndexRef,
@@ -70,6 +74,8 @@ const TRACK_SIZE_OPTIONS = [
 
 interface TimelineProps {
   duration: number // Total timeline duration in seconds
+  /** Phone layout: open the panel with the selected clip's properties. */
+  onOpenProperties?: () => void
 }
 
 /**
@@ -82,8 +88,13 @@ interface TimelineProps {
  *
  * Follows modular architecture with granular Zustand selectors
  */
-export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
+export const Timeline = memo(function Timeline({ duration, onOpenProperties }: TimelineProps) {
   const { t } = useTranslation()
+  const isPhone = usePhoneLayout()
+  const hasSequences = useSequencesStore((s) => s.topLevelSequenceIds.length > 0)
+  const hasSelection = useSelectionStore(
+    (s) => s.selectedItemIds.length > 0 || !!s.selectedTransitionId || !!s.selectedMarkerId,
+  )
   const editorDensity = useSettingsStore((s) => s.editorDensity)
   const editorLayout = getEditorLayout(editorDensity)
   const {
@@ -839,39 +850,58 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
                 resizeHandleLabel={`Resize ${track.name} height`}
                 resizeHandlePosition={getTrackKind(track) === 'video' ? 'top' : 'bottom'}
               >
-                <TrackHeader
-                  track={track}
-                  isActive={activeTrackId === track.id}
-                  isSelected={selectedTrackIdsSet.has(track.id)}
-                  canDeleteTrack={tracks.length > 1}
-                  canDeleteEmptyTracks={canDeleteEmptyTracks}
-                  onToggleLock={() => toggleTrackLock(track.id)}
-                  onToggleSyncLock={() => toggleTrackSyncLock(track.id)}
-                  onToggleDisabled={() => toggleTrackDisabled(track.id)}
-                  onToggleSolo={() => toggleTrackSolo(track.id)}
-                  onCloseGaps={() => closeAllGapsOnTrack(track.id)}
-                  onAddVideoTrack={addVideoTrackToTop}
-                  onAddAudioTrack={appendAudioTrackToSection}
-                  onDeleteTrack={() => handleDeleteTrack(track.id)}
-                  onDeleteEmptyTracks={() => handleDeleteEmptyTracks(track.id)}
-                  onSelect={(e) => {
-                    if (trackDragJustDroppedRef.current) return
-                    if (e.shiftKey && activeTrackId) {
-                      const startIdx = visibleTracks.findIndex((t) => t.id === activeTrackId)
-                      const endIdx = visibleTracks.findIndex((t) => t.id === track.id)
-                      if (startIdx !== -1 && endIdx !== -1) {
-                        const lo = Math.min(startIdx, endIdx)
-                        const hi = Math.max(startIdx, endIdx)
-                        const rangeIds = visibleTracks.slice(lo, hi + 1).map((t) => t.id)
-                        selectTracks(rangeIds)
+                {isPhone ? (
+                  <PhoneTrackHeader
+                    track={track}
+                    isActive={activeTrackId === track.id}
+                    canDeleteTrack={tracks.length > 1}
+                    canDeleteEmptyTracks={canDeleteEmptyTracks}
+                    onSelect={() => setActiveTrack(track.id)}
+                    onToggleLock={() => toggleTrackLock(track.id)}
+                    onToggleSyncLock={() => toggleTrackSyncLock(track.id)}
+                    onToggleDisabled={() => toggleTrackDisabled(track.id)}
+                    onToggleSolo={() => toggleTrackSolo(track.id)}
+                    onCloseGaps={() => closeAllGapsOnTrack(track.id)}
+                    onAddVideoTrack={addVideoTrackToTop}
+                    onAddAudioTrack={appendAudioTrackToSection}
+                    onDeleteTrack={() => handleDeleteTrack(track.id)}
+                    onDeleteEmptyTracks={() => handleDeleteEmptyTracks(track.id)}
+                  />
+                ) : (
+                  <TrackHeader
+                    track={track}
+                    isActive={activeTrackId === track.id}
+                    isSelected={selectedTrackIdsSet.has(track.id)}
+                    canDeleteTrack={tracks.length > 1}
+                    canDeleteEmptyTracks={canDeleteEmptyTracks}
+                    onToggleLock={() => toggleTrackLock(track.id)}
+                    onToggleSyncLock={() => toggleTrackSyncLock(track.id)}
+                    onToggleDisabled={() => toggleTrackDisabled(track.id)}
+                    onToggleSolo={() => toggleTrackSolo(track.id)}
+                    onCloseGaps={() => closeAllGapsOnTrack(track.id)}
+                    onAddVideoTrack={addVideoTrackToTop}
+                    onAddAudioTrack={appendAudioTrackToSection}
+                    onDeleteTrack={() => handleDeleteTrack(track.id)}
+                    onDeleteEmptyTracks={() => handleDeleteEmptyTracks(track.id)}
+                    onSelect={(e) => {
+                      if (trackDragJustDroppedRef.current) return
+                      if (e.shiftKey && activeTrackId) {
+                        const startIdx = visibleTracks.findIndex((t) => t.id === activeTrackId)
+                        const endIdx = visibleTracks.findIndex((t) => t.id === track.id)
+                        if (startIdx !== -1 && endIdx !== -1) {
+                          const lo = Math.min(startIdx, endIdx)
+                          const hi = Math.max(startIdx, endIdx)
+                          const rangeIds = visibleTracks.slice(lo, hi + 1).map((t) => t.id)
+                          selectTracks(rangeIds)
+                        }
+                      } else if (e.metaKey || e.ctrlKey) {
+                        toggleTrackSelection(track.id)
+                      } else {
+                        setActiveTrack(track.id)
                       }
-                    } else if (e.metaKey || e.ctrlKey) {
-                      toggleTrackSelection(track.id)
-                    } else {
-                      setActiveTrack(track.id)
-                    }
-                  }}
-                />
+                    }}
+                  />
+                )}
               </RowFrame>
             )
           })}
@@ -911,15 +941,20 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
       aria-label={t('timeline.region')}
     >
       {/* Timeline Header */}
-      <TimelineHeader
-        onZoomChange={zoomHandlers?.handleZoomChange}
-        onZoomIn={zoomHandlers?.handleZoomIn}
-        onZoomOut={zoomHandlers?.handleZoomOut}
-        onZoomToFit={zoomHandlers?.handleZoomToFit}
-      />
+      {isPhone && hasSelection ? (
+        <PhoneClipBar onOpenProperties={onOpenProperties} />
+      ) : (
+        <TimelineHeader
+          strip={isPhone}
+          onZoomChange={zoomHandlers?.handleZoomChange}
+          onZoomIn={zoomHandlers?.handleZoomIn}
+          onZoomOut={zoomHandlers?.handleZoomOut}
+          onZoomToFit={zoomHandlers?.handleZoomToFit}
+        />
+      )}
 
       {/* Standalone-timeline (sequence) tabs — Main + top-level sequences */}
-      <SequenceTabs />
+      {(!isPhone || hasSequences) && <SequenceTabs />}
 
       {/* Composition Breadcrumbs - shown when inside a sub-composition */}
       <CompositionBreadcrumbs />
@@ -936,7 +971,9 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
         >
           {/* Tracks label with controls */}
           <div
-            className="flex items-center justify-between px-3 border-b border-border bg-secondary/20 flex-shrink-0"
+            className={`flex items-center border-b border-border bg-secondary/20 flex-shrink-0 ${
+              isPhone ? 'justify-center' : 'justify-between px-3'
+            }`}
             style={{ height: EDITOR_LAYOUT_CSS_VALUES.timelineTracksHeaderHeight }}
           >
             {/* Track size flyout */}
@@ -945,7 +982,12 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-6 w-6"
+                  className={
+                    isPhone
+                      ? 'relative h-full w-11 after:absolute after:-inset-y-1.5 after:inset-x-0'
+                      : 'h-6 w-6'
+                  }
+                  aria-label={t('timeline.trackSize.label')}
                   title={t('timeline.trackSize.label')}
                 >
                   <ActiveTrackSizeIcon className="w-3 h-3" />
@@ -968,7 +1010,7 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
                 })}
               </DropdownMenuContent>
             </DropdownMenu>
-            <div className="flex items-center gap-1">
+            <div className={isPhone ? 'hidden' : 'flex items-center gap-1'}>
               {/* Add track flyout */}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -1077,7 +1119,7 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
         />
       </div>
 
-      <div className="flex flex-shrink-0 overflow-hidden">
+      <div className={isPhone ? 'hidden' : 'flex flex-shrink-0 overflow-hidden'}>
         <div
           className="border-r border-border panel-bg flex-shrink-0"
           style={{ width: EDITOR_LAYOUT_CSS_VALUES.timelineSidebarWidth }}
@@ -1087,7 +1129,7 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
         </div>
       </div>
       <KeyframeGraphPanel
-        isOpen={keyframePanelOpen}
+        isOpen={keyframePanelOpen && !isPhone}
         placement="bottom"
         surface="edit"
         propertyColumnWidth={editorLayout.timelineSidebarWidth - 1}
