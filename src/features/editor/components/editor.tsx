@@ -575,6 +575,9 @@ export const LoadedEditor = memo(function LoadedEditor({
   // snapshot the outgoing workspace's split, then restore the incoming
   // workspace's saved split (or its preset default on first visit).
   useEffect(() => {
+    // The phone layout only borrows the Edit workspace: there is no split to
+    // move there, and the workspace it gives back finds its own as it was.
+    if (isPhone || workspace !== useEditorStore.getState().workspace) return
     const previousWorkspace = previousWorkspaceRef.current
     if (previousWorkspace === workspace) return
     previousWorkspaceRef.current = workspace
@@ -596,7 +599,7 @@ export const LoadedEditor = memo(function LoadedEditor({
     timelinePanel.resize(
       Math.min(editorLayout.timelineMaxSize, Math.max(editorLayout.timelineMinSize, targetSize)),
     )
-  }, [workspace, editorLayout])
+  }, [workspace, editorLayout, isPhone])
 
   useEffect(() => {
     const { snapEnabled } = useTimelineSettingsStore.getState()

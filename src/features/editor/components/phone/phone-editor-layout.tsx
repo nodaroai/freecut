@@ -1,6 +1,8 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
+  useRef,
   useState,
   type ComponentType,
   type LazyExoticComponent,
@@ -9,7 +11,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import { MoreHorizontal, Settings2, type LucideIcon } from 'lucide-react'
 import { ErrorBoundary } from '@/components/error-boundary'
-import { PhoneStudioSlot } from '@/features/editor/deps/embedded-contract'
+import { PhoneStudioSlot, usePhoneStudioSide } from '@/features/editor/deps/embedded-contract'
 import { useItemsStore } from '@/features/editor/deps/timeline-store'
 import { useEditorStore } from '@/shared/state/editor'
 import { usePhoneLayoutPage, usePhoneSideways } from '@/shared/ui/phone-layout'
@@ -18,6 +20,7 @@ import { MediaSidebar } from '../media-sidebar'
 import { MEDIA_SIDEBAR_TABS } from '../media-sidebar-tabs'
 import { PreviewArea } from '../preview-area'
 import { PropertiesSidebar } from '../properties-sidebar'
+import { usePhoneBack } from '@/shared/ui/phone-back'
 import { PhoneMorePanel } from './phone-more-panel'
 import { PhoneSheet } from './phone-sheet'
 import { PhoneTopBar } from './phone-top-bar'
@@ -70,20 +73,35 @@ export function PhoneEditorLayout({
   // Panels are built on first use and then kept, so they hold their state.
   const [opened, setOpened] = useState<ReadonlySet<Panel>>(new Set())
 
-  const openPanel = useCallback((next: Panel) => {
-    setOpened((current) => (current.has(next) ? current : new Set(current).add(next)))
-    setPanel(next)
-  }, [])
+  const { sideOpen, closeSide } = usePhoneStudioSide()
+
+  const openPanel = useCallback(
+    (next: Panel) => {
+      setOpened((current) => (current.has(next) ? current : new Set(current).add(next)))
+      setPanel(next)
+      // The parent's panel covers the same area.
+      closeSide()
+    },
+    [closeSide],
+  )
   const closePanel = useCallback(() => setPanel(null), [])
   const openProperties = useCallback(() => openPanel('properties'), [openPanel])
 
-  // The Color and Motion workspaces are laid out for a wide screen only.
+  // The Color and Motion workspaces are laid out for a wide screen only: Edit
+  // stands in while the window is narrow, and the one chosen comes back after.
+  const chosenWorkspace = useRef(workspace)
   useEffect(() => {
-    if (workspace !== 'edit') setWorkspace('edit')
+    if (workspace === 'edit') return
+    chosenWorkspace.current = workspace
+    setWorkspace('edit', { remember: false })
   }, [setWorkspace, workspace])
+  useLayoutEffect(() => () => setWorkspace(chosenWorkspace.current), [setWorkspace])
 
   // Drawing happens on the preview, with its own controls under it.
   const shownPanel = locked ? null : panel
+  // The panel in view, for the row: a sheet under the parent's panel is not.
+  const visiblePanel = sideOpen ? null : shownPanel
+  usePhoneBack(shownPanel !== null, closePanel)
 
   useEffect(() => {
     if (shownPanel !== 'library' || !ADDING_TABS.has(activeTab)) return
@@ -153,7 +171,7 @@ export function PhoneEditorLayout({
       <InteractionLockRegion locked={locked} className="shrink-0">
         <nav aria-label={t('phone.panels')} className="phone-panels panel-header">
           {MEDIA_SIDEBAR_TABS.map(({ id, icon, labelKey }) => {
-            const active = shownPanel === 'library' && activeTab === id
+            const active = visiblePanel === 'library' && activeTab === id
             return (
               <PanelButton
                 key={id}
@@ -172,14 +190,14 @@ export function PhoneEditorLayout({
           <PanelButton
             icon={Settings2}
             label={t('editor.propertiesSidebar.title')}
-            active={shownPanel === 'properties'}
-            onClick={() => (shownPanel === 'properties' ? closePanel() : openProperties())}
+            active={visiblePanel === 'properties'}
+            onClick={() => (visiblePanel === 'properties' ? closePanel() : openProperties())}
           />
           <PanelButton
             icon={MoreHorizontal}
             label={t('phone.more')}
-            active={shownPanel === 'more'}
-            onClick={() => (shownPanel === 'more' ? closePanel() : openPanel('more'))}
+            active={visiblePanel === 'more'}
+            onClick={() => (visiblePanel === 'more' ? closePanel() : openPanel('more'))}
           />
         </nav>
       </InteractionLockRegion>

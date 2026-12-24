@@ -6,3 +6,4 @@ export {
   PhoneStudioSlot,
   PhoneStudioToggle,
 } from '@/features/embedded/components/studio/phone-studio'
+export { usePhoneStudioSide } from '@/features/embedded/components/studio/use-phone-studio-side'

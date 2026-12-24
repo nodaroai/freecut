@@ -47,7 +47,8 @@ export interface EditorActions {
   setTranscriptEditorShortcutScopeActive: (active: boolean) => void
   toggleLeftSidebar: () => void
   toggleRightSidebar: () => void
-  setWorkspace: (workspace: EditorWorkspaceId) => void
+  /** `remember: false` leaves the workspace the next session opens in as it was. */
+  setWorkspace: (workspace: EditorWorkspaceId, options?: { remember?: boolean }) => void
   setActiveTab: (tab: EditorSidebarTab) => void
   setClipInspectorTab: (tab: ClipInspectorTab) => void
   setSidebarWidth: (width: number) => void
