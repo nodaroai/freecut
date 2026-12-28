@@ -32,6 +32,8 @@ const MEDIA = vi.hoisted(() => {
 vi.mock('@/features/media-library/services/media-library-service', () => ({
   mediaLibraryService: {
     getMedia: vi.fn(async (id: string) => MEDIA[id] ?? null),
+    // The open project's Media: every file these tests name.
+    getMediaForProject: vi.fn(async () => Object.values(MEDIA)),
     getThumbnailBlobUrl: vi.fn(async () => null),
   },
 }))
@@ -151,6 +153,28 @@ describe('replaceMedia', () => {
       linkedGroupId: 'group-60',
     })
     expect(itemOf('a-b')).toMatchObject({ mediaId: 'regraded', sourceStart: 180, sourceEnd: 240 })
+  })
+
+  it('keeps a reversed clip reversed, without the reverse prepared from the old file', async () => {
+    useItemsStore.getState()._updateItem('v-a', {
+      isReversed: true,
+      reverseConformStatus: 'ready',
+      reverseConformSrc: 'blob:take-reversed',
+      reverseConformPath: 'cache/reverse/take/full.mp4',
+      reverseConformKey: 'take-full',
+      reverseConformPreviewSrc: 'blob:take-reversed-preview',
+      reverseConformPreviewPath: 'cache/reverse/take/preview.mp4',
+      reverseConformPreviewIsSourceLevel: true,
+    } as Partial<TimelineItem>)
+
+    await batch({ op: 'replaceMedia', fromMediaId: 'take', toMediaId: 'regraded' })
+
+    const reversed = itemOf('v-a')
+    expect(reversed).toMatchObject({ mediaId: 'regraded', src: 'blob:regraded', isReversed: true })
+    const kept = Object.entries(reversed).filter(
+      ([key, value]) => key.startsWith('reverseConform') && value !== undefined,
+    )
+    expect(kept).toEqual([])
   })
 
   it('refits a picture that had the default fit when the new file has another shape', async () => {

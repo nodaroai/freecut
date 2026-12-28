@@ -59,6 +59,8 @@ interface TimelineHeaderProps {
   onZoomIn?: () => void
   onZoomOut?: () => void
   onZoomToFit?: () => void
+  /** Phone layout: one row of finger-sized buttons that scrolls sideways. */
+  strip?: boolean
 }
 
 function TrimEditIcon({ className }: { className?: string }) {
@@ -124,6 +126,7 @@ const TimelineZoomControls = memo(function TimelineZoomControls({
   onZoomIn,
   onZoomOut,
   onZoomToFit,
+  strip = false,
 }: TimelineHeaderProps) {
   const { t } = useTranslation()
   const settledZoomLevel = useZoomStore((state) => state.contentLevel)
@@ -374,7 +377,11 @@ const TimelineZoomControls = memo(function TimelineZoomControls({
         isSameZoomLevel(liveZoomLevelRef.current, sliderCommitBaseZoom)))
 
   return (
-    <div className="flex items-center justify-end gap-1.5">
+    <div
+      className={
+        strip ? 'order-first flex shrink-0 items-center' : 'flex items-center justify-end gap-1.5'
+      }
+    >
       <Button
         variant="ghost"
         size="icon"
@@ -413,7 +420,7 @@ const TimelineZoomControls = memo(function TimelineZoomControls({
         min={0}
         max={1}
         step={0.005}
-        className="w-24"
+        className={strip ? 'hidden' : 'w-24'}
         aria-label={t('timeline.header.zoomSlider')}
       />
 
@@ -456,6 +463,7 @@ export const TimelineHeader = memo(function TimelineHeader({
   onZoomIn,
   onZoomOut,
   onZoomToFit,
+  strip = false,
 }: TimelineHeaderProps) {
   const { t } = useTranslation()
   const hotkeys = useResolvedHotkeys()
@@ -495,13 +503,17 @@ export const TimelineHeader = memo(function TimelineHeader({
 
   return (
     <div
-      className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-b border-border px-3"
+      className={
+        strip
+          ? 'flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border px-1'
+          : 'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-b border-border px-3'
+      }
       style={{ height: EDITOR_LAYOUT_CSS_VALUES.timelineHeaderHeight }}
       role="toolbar"
       aria-label={t('timeline.header.controls')}
     >
       {/* Left: Title */}
-      <div className="flex min-w-0 items-center gap-2.5">
+      <div className={strip ? 'hidden' : 'flex min-w-0 items-center gap-2.5'}>
         <h2 className="text-xs font-semibold tracking-wide uppercase text-muted-foreground flex items-center gap-2">
           <Film className="w-3 h-3" />
           {t('timeline.header.title')}
@@ -509,7 +521,7 @@ export const TimelineHeader = memo(function TimelineHeader({
       </div>
 
       {/* Middle: Timeline Controls */}
-      <div className="min-w-0 overflow-x-auto overflow-y-hidden">
+      <div className={strip ? 'shrink-0' : 'min-w-0 overflow-x-auto overflow-y-hidden'}>
         <div className="flex w-max min-w-full items-center justify-center gap-2.5">
           {/* Timeline Tools */}
           <div className="flex items-center gap-1">
@@ -630,7 +642,7 @@ export const TimelineHeader = memo(function TimelineHeader({
           <Separator orientation="vertical" className="h-5 mx-1.5" />
 
           {/* Undo/Redo */}
-          <div className="flex items-center gap-1">
+          <div className={strip ? 'hidden' : 'flex items-center gap-1'}>
             <Button
               variant="ghost"
               size="icon"
@@ -823,7 +835,12 @@ export const TimelineHeader = memo(function TimelineHeader({
 
           <Separator orientation="vertical" className="h-5 mx-1.5" />
 
-          <InlineKeyframesToggle isOpen={inlineKeyframesOpen} onToggle={toggleEditKeyframePanel} />
+          {!strip && (
+            <InlineKeyframesToggle
+              isOpen={inlineKeyframesOpen}
+              onToggle={toggleEditKeyframePanel}
+            />
+          )}
 
           <Button
             variant="ghost"
@@ -852,6 +869,7 @@ export const TimelineHeader = memo(function TimelineHeader({
       </div>
 
       <TimelineZoomControls
+        strip={strip}
         onZoomChange={onZoomChange}
         onZoomIn={onZoomIn}
         onZoomOut={onZoomOut}

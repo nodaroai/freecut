@@ -19,13 +19,14 @@ import {
   importMedia,
   isStorageFull,
   readMedia,
-  remapTimeline,
+  readOpenedProject,
   type OpenMedia,
 } from './cloud-project-media'
 import { enqueueRequest } from './edit-ops-bridge'
 import { ensureEmbeddedWorkspaceMounted } from './embedded-workspace'
 import { editorShows, heldProjectId } from './held-project'
 import { claimImportedRef, clearImportedRefs } from './imported-refs'
+import { noticePartsLeftOut } from './project-values'
 
 const log = createLogger('embedded-cloud-project-open')
 
@@ -170,7 +171,7 @@ async function fillFresh(
   control.signal.throwIfAborted()
   // The saved media first, in the order given; then ids the project names with no entry at all.
   const missing = new Set(media.map((entry) => entry.mediaId).filter((id) => !imported.has(id)))
-  const timeline = saved.timeline && remapTimeline(saved.timeline, imported, missing)
+  const read = readOpenedProject(saved, imported, missing)
 
   // The saved project's content in the fresh project: its id and creation stay
   // the fresh one's; a thumbnail or folder of another device does not come along.
@@ -181,12 +182,19 @@ async function fillFresh(
     thumbnail: _thumbnail,
     rootFolderHandle: _rootFolderHandle,
     rootFolderName: _rootFolderName,
+    timeline: _timeline,
+    metadata: _metadata,
     ...content
   } = saved
-  await updateProjectDB(projectId, { ...content, timeline, updatedAt: Date.now() })
+  await updateProjectDB(projectId, {
+    ...content,
+    ...(read.metadata && { metadata: read.metadata }),
+    timeline: read.timeline,
+    updatedAt: Date.now(),
+  })
   const restored = await getProjectDB(projectId)
   if (!restored) throw new Error('The opened project was not stored')
-  return { project: restored, missing, refs }
+  return { project: restored, missing, refs, left: read.left }
 }
 
 /** Shows the fresh project in the editor, keeping what the open project had unsaved. */
@@ -317,6 +325,7 @@ async function openProject(
     signal.throwIfAborted()
     control.commit()
     commitOpen(origin, built.refs)
+    noticePartsLeftOut(built.left)
     missing = [...new Set([...built.missing, ...malformed])]
   } catch (e) {
     await rollBack(before, freshId, navigated)

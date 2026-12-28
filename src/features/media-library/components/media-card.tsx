@@ -48,6 +48,8 @@ import { MediaInfoPopover } from './media-info-popover'
 import { getSharedProxyKey } from '../utils/proxy-key'
 import { useMediaLibraryStore } from '../stores/media-library-store'
 import { useMediaPreparationStore } from '../stores/media-preparation-store'
+import { usePhoneLayout } from '@/shared/ui/phone-layout'
+import { MediaCardPhoneActions } from './media-card-phone-actions'
 import { CARD_GRID_BASE, CARD_LIST_BASE, CARD_PERF_STYLE } from './card-styles'
 import { setMediaDragData, clearMediaDragData } from '../utils/drag-data-cache'
 import { proxyService } from '../services/proxy-service'
@@ -716,6 +718,7 @@ const MediaCardInternal = memo(function MediaCardInternal({
   layout,
 }: MediaCardInternalProps) {
   const { t } = useTranslation()
+  const isPhone = usePhoneLayout()
   const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null)
   const [skimProgress, setSkimProgress] = useState<number | null>(null)
   const isImporting = useMediaLibraryStore(
@@ -1629,6 +1632,15 @@ const MediaCardInternal = memo(function MediaCardInternal({
     />
   )
 
+  // No right click and no drag from the library on a phone: both are buttons on the card.
+  const phoneActions = (
+    <MediaCardPhoneActions
+      name={media.fileName}
+      canAdd={canAddToTimeline && !isBroken}
+      onAdd={() => handleAddToTimeline('playhead')}
+    />
+  )
+
   const getIcon = () => {
     switch (mediaType) {
       case 'video':
@@ -1662,7 +1674,7 @@ const MediaCardInternal = memo(function MediaCardInternal({
           }
           ${isPreparingMedia ? 'opacity-80 cursor-default' : ''}
         `}
-              draggable={!isPreparingMedia}
+              draggable={!isPreparingMedia && !isPhone}
               onDragStart={isPreparingMedia ? undefined : handleDragStart}
               onDragEnd={isPreparingMedia ? undefined : handleDragEnd}
               onClick={isPreparingMedia ? undefined : handleClick}
@@ -1776,6 +1788,7 @@ const MediaCardInternal = memo(function MediaCardInternal({
               {/* Actions - hidden during upload */}
               {!isPreparingMedia && (
                 <div className="flex items-center gap-0.5 flex-shrink-0">
+                  {isPhone && phoneActions}
                   <MediaInfoPopover
                     media={media}
                     triggerClassName="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-foreground/10 transition-colors"
@@ -1802,7 +1815,7 @@ const MediaCardInternal = memo(function MediaCardInternal({
           <div
             style={CARD_PERF_STYLE}
             className={`
-        ${CARD_GRID_BASE} cursor-pointer
+        ${CARD_GRID_BASE} ${isPhone ? 'aspect-[4/5]' : ''} cursor-pointer
         ${
           selected
             ? 'border-primary ring-2 ring-primary/20'
@@ -1810,7 +1823,7 @@ const MediaCardInternal = memo(function MediaCardInternal({
         }
         ${isPreparingMedia ? 'cursor-default' : ''}
       `}
-            draggable={!isPreparingMedia}
+            draggable={!isPreparingMedia && !isPhone}
             onDragStart={isPreparingMedia ? undefined : handleDragStart}
             onDragEnd={isPreparingMedia ? undefined : handleDragEnd}
             onClick={isPreparingMedia ? undefined : handleClick}
@@ -1958,6 +1971,10 @@ const MediaCardInternal = memo(function MediaCardInternal({
                 </div>
               </div>
             </div>
+
+            {isPhone && !isPreparingMedia && (
+              <div className="flex shrink-0 border-t border-border">{phoneActions}</div>
+            )}
 
             {/* Film strip edge detail */}
             <div className="absolute left-0 top-0 bottom-0 w-[2px] bg-gradient-to-b from-border via-muted to-border opacity-50" />

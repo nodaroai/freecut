@@ -7,6 +7,9 @@
       "edited": "편집본",
       "viewOnly": "원본 · 보기 전용",
       "divider": "분할 위치"
+    },
+    "project": {
+      "partsLeftOut": "이 프로젝트의 일부를 불러올 수 없어 제외했습니다."
     }
   }
 }

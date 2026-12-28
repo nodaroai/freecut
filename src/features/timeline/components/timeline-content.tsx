@@ -41,6 +41,8 @@ import { PlayheadRangeGrips } from './playhead-range-grips'
 import { TimelineRangeHighlight } from './timeline-range-highlight'
 import { TimelinePreviewScrubber } from './timeline-preview-scrubber'
 import { TimelineRulerSurface } from './timeline-ruler-surface'
+import { usePhoneLayout } from '@/shared/ui/phone-layout'
+import { useTimelineTouch } from '../hooks/use-timeline-touch'
 import { TimelineTrack } from './timeline-track'
 import { TimelineGuidelines } from './timeline-guidelines'
 import { TimelineMediaDropZone } from './timeline-media-drop-zone'
@@ -1684,6 +1686,19 @@ export const TimelineContent = memo(function TimelineContent({
     [applyZoomWithAnchor],
   )
 
+  const handlePinchZoom = useCallback(
+    (clientX: number, factor: number) => {
+      const container = containerRef.current
+      if (!container) return
+      zoomCursorXRef.current = clientX - container.getBoundingClientRect().left
+      const currentZoom = queuedZoomLevelRef.current ?? useZoomStore.getState().level
+      applyZoomWithCursorAnchor(currentZoom * factor)
+    },
+    [applyZoomWithCursorAnchor],
+  )
+  useTimelineTouch(containerRef, handlePinchZoom)
+  const isPhone = usePhoneLayout()
+
   const applyZoomWithPlayheadAnchor = useCallback(
     (newZoomLevel: number) => {
       const container = containerRef.current
@@ -2136,7 +2151,10 @@ export const TimelineContent = memo(function TimelineContent({
         />
 
         {itemIds.length === 0 && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 top-[64px] z-20 flex items-center justify-center px-6">
+          <div
+            data-timeline-empty-hint
+            className="pointer-events-none absolute inset-x-0 bottom-0 top-[64px] z-20 flex items-center justify-center px-6"
+          >
             <div className="rounded-xl border border-dashed border-border/80 bg-background/85 px-5 py-4 text-center shadow-lg backdrop-blur-sm">
               <p className="text-sm font-semibold text-foreground">{t('timeline.emptyTitle')}</p>
               <p className="mt-1 text-xs text-muted-foreground">{t('timeline.emptyDescription')}</p>
@@ -2190,7 +2208,10 @@ export const TimelineContent = memo(function TimelineContent({
           topOffsetPx={IO_LANE_HEIGHT}
           coordinateSurfaceRef={rulerCoordinateSurfaceRef}
         />
-        <PlayheadRangeGrips maxFrame={maxTimelineFrame} rulerRef={rulerCoordinateSurfaceRef} />
+        {/* On a phone they would sit under the finger that scrubs; the header's buttons set the range. */}
+        {!isPhone && (
+          <PlayheadRangeGrips maxFrame={maxTimelineFrame} rulerRef={rulerCoordinateSurfaceRef} />
+        )}
       </div>
 
       {anyOverflow && (

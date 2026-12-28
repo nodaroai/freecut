@@ -1,0 +1,370 @@
+/**
+ * The phone layout (shared/ui/phone-layout.ts decides when, and marks the page
+ * with `data-phone-layout`; nothing here applies without it). Unlayered, after
+ * the brand layer, so it wins over utilities written for a mouse.
+ */
+html[data-phone-layout],
+html[data-phone-layout] body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+html[data-phone-layout] {
+  /* The editor reports taps itself; no grey flash, no double-tap zoom. */
+  -webkit-tap-highlight-color: transparent;
+}
+
+html[data-phone-layout] :is(button, a, [role='button'], [role='menuitem']) {
+  touch-action: manipulation;
+}
+
+/* iOS zooms the page into any field with smaller text. */
+html[data-phone-layout] :is(input, textarea, select, [contenteditable='true']) {
+  font-size: 16px !important;
+}
+
+/* The frame: bars at both ends, the work between them. */
+html[data-phone-layout] .phone-editor {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: var(--phone-viewport-height, 100dvh);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  --phone-preview-share: 42%;
+}
+
+html[data-phone-layout] .phone-work {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+}
+
+html[data-phone-layout] .phone-preview {
+  flex: 0 0 var(--phone-preview-share);
+  /* The preview takes every drag itself (its handles, a path being drawn). */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html[data-phone-layout] .phone-timeline {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+html[data-phone-layout] .phone-sheet {
+  top: var(--phone-preview-share);
+}
+
+html[data-phone-layout] .phone-sheet[data-expanded] {
+  top: 0;
+}
+
+html[data-phone-layout] .phone-panels {
+  display: flex;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  border-top: 1px solid var(--border);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+html[data-phone-layout] .phone-panel-button {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 64px;
+  height: 54px;
+  padding: 0 8px;
+}
+
+/* Held sideways: the preview beside the timeline, one line per bar button. */
+html[data-phone-layout] .phone-editor[data-sideways] {
+  --phone-preview-share: 48%;
+}
+
+html[data-phone-layout] .phone-editor[data-sideways] .phone-work {
+  flex-direction: row;
+}
+
+html[data-phone-layout] .phone-editor[data-sideways] .phone-sheet {
+  top: 0;
+  left: var(--phone-preview-share);
+}
+
+html[data-phone-layout] .phone-editor[data-sideways] .phone-sheet[data-expanded] {
+  left: 0;
+}
+
+html[data-phone-layout] .phone-editor[data-sideways] .phone-panel-button {
+  flex-direction: row;
+  height: 44px;
+}
+
+/* Too low for the library's filters and its cards at once: it scrolls whole. */
+html[data-phone-layout] .phone-editor[data-sideways] :has(> [data-media-library]) {
+  overflow-y: auto;
+}
+
+html[data-phone-layout] .phone-editor[data-sideways] [data-media-library] {
+  min-height: 400px;
+}
+
+/* Dragging along the ruler scrubs, over a marked range too. */
+html[data-phone-layout] [data-testid='edit-timeline-io-strip'] {
+  pointer-events: none;
+}
+
+/* Hit areas larger than what is drawn. */
+html[data-phone-layout]
+  :is(
+    [data-phone-project-name] button,
+    .phone-preview [role='button'],
+    :is(.phone-sheet-body, [role='dialog']) [role='switch']
+  ) {
+  position: relative;
+}
+
+html[data-phone-layout] .phone-preview [role='button'] {
+  position: absolute;
+}
+
+html[data-phone-layout]
+  :is([data-phone-project-name] button, .phone-preview [role='button'])::after {
+  position: absolute;
+  inset: -16px;
+  content: '';
+}
+
+html[data-phone-layout] .phone-preview .panel-header button {
+  min-height: 44px;
+  font-size: 12px;
+}
+
+/* It sits where a finger drags the clip; the anchor is a number in Properties. */
+html[data-phone-layout] [data-testid='anchor-point-handle'],
+/* The preview says what to do first; once is enough. */
+html[data-phone-layout] [data-timeline-empty-hint],
+/* Fades are set in Properties: these would sit under the trim grips. */
+html[data-phone-layout] [data-timeline-item] button.cursor-ew-resize,
+/* The track's kind, spelled out: no room in the narrow column. */
+html[data-phone-layout] [data-track-kind]::after,
+/* Rows are resized with the size menu above them. */
+html[data-phone-layout] .cursor-row-resize:not([data-track-section-divider]) {
+  display: none !important;
+}
+
+/* Panels written for a mouse: finger-sized controls and readable words. */
+html[data-phone-layout]
+  :is(.phone-sheet-body, [role='dialog'], [role='alertdialog'])
+  :is(button, [role='combobox'], [role='tab'], select) {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+html[data-phone-layout] .phone-timeline > * [role='toolbar'] button {
+  min-width: 44px;
+}
+
+html[data-phone-layout]
+  :is(.phone-sheet-body, [role='dialog'], [role='alertdialog'])
+  :is(input:not([type='checkbox'], [type='radio']), textarea) {
+  min-height: 44px;
+}
+
+html[data-phone-layout] :is(.phone-sheet-body, [role='dialog']) [role='switch'] {
+  min-width: 0;
+  min-height: 0;
+}
+
+html[data-phone-layout] :is(.phone-sheet-body, [role='dialog']) [role='switch']::after {
+  position: absolute;
+  inset: -14px -6px;
+  content: '';
+}
+
+html[data-phone-layout]
+  .phone-sheet-body
+  :is(.text-\[8px\], .text-\[9px\], .text-\[10px\], .text-\[11px\]) {
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+html[data-phone-layout] .phone-sheet-body :is(.opacity-0.group-hover\:opacity-100) {
+  opacity: 1;
+}
+
+html[data-phone-layout] :is([role='menuitem'], [role='menuitemcheckbox'], [role='option']) {
+  min-height: 44px;
+}
+
+html[data-phone-layout] .phone-sheet-body div:has(> input[inputmode='decimal']) {
+  height: 44px;
+}
+
+/* Four digits fit beside their label and unit. */
+html[data-phone-layout] .phone-sheet-body div:has(> input[inputmode='decimal']) > span {
+  min-width: 0 !important;
+  padding-inline: 5px;
+}
+
+/* Two number fields, or six buttons, need the label's room too: it goes above. */
+html[data-phone-layout]
+  .phone-sheet-body
+  [data-property-row]:is(
+    :has(span:first-child + input[inputmode='decimal']),
+    :has(button:nth-of-type(6))
+  ) {
+  flex-wrap: wrap;
+}
+
+html[data-phone-layout]
+  .phone-sheet-body
+  [data-property-row]:is(
+    :has(span:first-child + input[inputmode='decimal']),
+    :has(button:nth-of-type(6))
+  )
+  > * {
+  flex: 1 0 100%;
+}
+
+/* On a card's picture: a small mark in a large target. */
+html[data-phone-layout] .phone-sheet-body [data-media-info].rounded {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-clip: content-box;
+  padding: 12px;
+}
+
+html[data-phone-layout] :is(.phone-sheet-body, [role='dialog']) span[role='slider'] {
+  position: relative;
+}
+
+html[data-phone-layout] :is(.phone-sheet-body, [role='dialog']) span[role='slider']::after {
+  position: absolute;
+  inset: -15px;
+  content: '';
+}
+
+/* X and Y, W and H share a row: their unit gives its room to the number. */
+html[data-phone-layout]
+  .phone-sheet-body
+  div:has(> span:first-child + input[inputmode='decimal'])
+  > span:last-child {
+  display: none;
+}
+
+html[data-phone-layout] .phone-sheet-body input[inputmode='decimal'] {
+  padding-inline: 0;
+  letter-spacing: -0.04em;
+}
+
+/* Dragging the letter is a mouse's: under a finger it is part of the field. */
+html[data-phone-layout] .phone-sheet-body span:first-child:has(+ input[inputmode='decimal']) {
+  flex: none;
+  width: 18px;
+  padding: 0;
+  text-align: center;
+}
+
+html[data-phone-layout] .phone-sheet-body span:first-child + input[inputmode='decimal'] {
+  margin-inline-start: -18px;
+  padding-inline-start: 18px;
+}
+
+html[data-phone-layout] .phone-sheet-body [role='tablist'] {
+  height: auto;
+}
+
+/* Dialogs fill the screen's height at most, and scroll inside it. */
+html[data-phone-layout] :is([role='dialog'], [role='alertdialog']) {
+  max-width: 100vw;
+  max-height: var(--phone-viewport-height, 100dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* The dialog's own close button, drawn in its corner. */
+html[data-phone-layout] [role='dialog'] > button.absolute {
+  top: 4px;
+  right: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+}
+
+/* There is no keyboard to press them on. */
+html[data-phone-layout] [role^='menuitem'] .tracking-widest {
+  display: none;
+}
+
+/* Menus never run past the screen; they scroll. */
+html[data-phone-layout] [role='menu'] {
+  max-width: calc(100vw - 16px);
+  max-height: calc(var(--phone-viewport-height, 100dvh) - 16px);
+  overflow-y: auto;
+}
+
+/* The timeline: fingers scroll it, the bridge does the rest. */
+html[data-phone-layout] [data-timeline-scroll-container] {
+  touch-action: pan-x pan-y;
+  overscroll-behavior: contain;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* The line between video and audio has a grip beside it, among the track names. */
+html[data-phone-layout] [data-track-section-divider='grip'] {
+  inset: -20.5px 3px;
+  touch-action: none;
+}
+
+html[data-phone-layout] [data-track-section-divider='grip']::after {
+  position: absolute;
+  inset: 50% 0 auto;
+  width: 24px;
+  height: 4px;
+  margin-inline: auto;
+  border-radius: 2px;
+  background: var(--muted-foreground);
+  content: '';
+  transform: translateY(-50%);
+}
+
+/* A clip held long enough to be moved. */
+html[data-phone-layout] [data-timeline-item][data-touch-lifted] {
+  z-index: 50 !important;
+  outline: 2px solid var(--primary);
+  box-shadow: 0 6px 16px oklch(0 0 0 / 0.6);
+  filter: brightness(1.2);
+  translate: 0 -4px;
+}
+
+/* A selected clip shows both its trim grips; there is no hover to reveal them. */
+html[data-phone-layout] [data-timeline-item][data-selected] [data-trim-handle] {
+  z-index: 20;
+  width: min(14px, 25%);
+  background: var(--primary);
+  opacity: 1;
+}
+
+html[data-phone-layout] [data-timeline-item][data-selected] [data-trim-handle]::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 2px;
+  height: 16px;
+  max-height: 50%;
+  border-radius: 1px;
+  background: var(--primary-foreground);
+  content: '';
+  transform: translate(-50%, -50%);
+}

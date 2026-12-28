@@ -15,7 +15,13 @@ import { useProjectStore } from '@/features/editor/deps/projects'
 import { useSettingsStore } from '@/features/editor/deps/settings'
 import { useMaskEditorStore, useItemsStore } from '@/features/editor/deps/preview'
 import { useEditorStore } from '@/shared/state/editor'
-import { EDITOR_LAYOUT_CSS_VALUES, getEditorLayout } from '@/config/editor-layout'
+import {
+  EDITOR_LAYOUT_CSS_VALUES,
+  getEditorLayout,
+  getPhoneEditorLayout,
+} from '@/config/editor-layout'
+import { usePhoneLayout } from '@/shared/ui/phone-layout'
+import { useTouchAsMouse } from '@/shared/ui/touch-mouse'
 import { InteractionLockRegion } from './interaction-lock-region'
 import { Button } from '@/components/ui/button'
 import { ErrorBoundary } from '@/components/error-boundary'
@@ -186,7 +192,8 @@ export const PreviewArea = memo(function PreviewArea({
   const previewContainerRef = useRef<HTMLDivElement>(null)
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 })
   const editorDensity = useSettingsStore((s) => s.editorDensity)
-  const editorLayout = getEditorLayout(editorDensity)
+  const isPhone = usePhoneLayout()
+  const { previewPadding } = isPhone ? getPhoneEditorLayout() : getEditorLayout(editorDensity)
   const isMaskEditingActive = useMaskEditorStore((s) => s.isEditing)
   const isPenModeActive = useMaskEditorStore((s) => s.penMode)
   const isShapePenModeActive = useMaskEditorStore((s) => s.shapePenMode)
@@ -256,6 +263,8 @@ export const PreviewArea = memo(function PreviewArea({
         ? `Point ${selectedVertexIndex + 1} selected for knot conversion.`
         : `${selectedVertexCount} points selected for knot conversion.`
 
+  useTouchAsMouse(previewContainerRef, isPhone)
+
   // Measure preview container size for zoom calculations
   useEffect(() => {
     const element = previewContainerRef.current
@@ -265,8 +274,8 @@ export const PreviewArea = memo(function PreviewArea({
 
     const updateSize = () => {
       const rect = element.getBoundingClientRect()
-      const nextWidth = Math.max(0, Math.floor(rect.width - editorLayout.previewPadding))
-      const nextHeight = Math.max(0, Math.floor(rect.height - editorLayout.previewPadding))
+      const nextWidth = Math.max(0, Math.floor(rect.width - previewPadding))
+      const nextHeight = Math.max(0, Math.floor(rect.height - previewPadding))
 
       // Bail out when dimensions are unchanged to avoid redundant re-renders.
       setContainerSize((prev) => {
@@ -306,7 +315,7 @@ export const PreviewArea = memo(function PreviewArea({
         cancelAnimationFrame(rafId)
       }
     }
-  }, [editorLayout.previewPadding])
+  }, [previewPadding])
 
   const liveProject = useMemo(
     () => ({ width, height, fps, backgroundColor }),
@@ -506,7 +515,9 @@ export const PreviewArea = memo(function PreviewArea({
     }
   }, [])
 
-  const hasSidePanels = !!sourcePreviewMediaId || scopesPanelOpen
+  // A phone has room for one monitor: the source, while it is open, covers the program.
+  const sourceCovers = isPhone && !!sourcePreviewMediaId
+  const hasSidePanels = !isPhone && (!!sourcePreviewMediaId || scopesPanelOpen)
   const previewChrome: PreviewChrome = workspace === 'color' ? 'color' : 'edit'
   const programPanelPercent = Math.max(
     0,
@@ -527,7 +538,7 @@ export const PreviewArea = memo(function PreviewArea({
             locked={isMaskEditingActive}
             className="h-full"
             overlayClassName="rounded-none"
-            style={{ width: `${displayedSourceSplitPercent}%` }}
+            style={{ width: isPhone ? '100%' : `${displayedSourceSplitPercent}%` }}
           >
             <div className="flex h-full flex-col min-w-0">
               <Suspense fallback={null}>
@@ -539,20 +550,24 @@ export const PreviewArea = memo(function PreviewArea({
               </Suspense>
             </div>
           </InteractionLockRegion>
-          <InteractionLockRegion locked={isMaskEditingActive} overlayClassName="rounded-none">
-            <PreviewSplitHandle
-              onMouseDown={handleSourceSplitDragStart}
-              onReset={handleResetSourceSplit}
-              showReset={Math.abs(displayedSourceSplitPercent - sourceResetPercent) > 0.5}
-              resetLabel="Reset source monitor width"
-              resetTooltip="Reset Source Monitor Width"
-            />
-          </InteractionLockRegion>
+          {!isPhone && (
+            <InteractionLockRegion locked={isMaskEditingActive} overlayClassName="rounded-none">
+              <PreviewSplitHandle
+                onMouseDown={handleSourceSplitDragStart}
+                onReset={handleResetSourceSplit}
+                showReset={Math.abs(displayedSourceSplitPercent - sourceResetPercent) > 0.5}
+                resetLabel="Reset source monitor width"
+                resetTooltip="Reset Source Monitor Width"
+              />
+            </InteractionLockRegion>
+          )}
         </>
       )}
 
       <div
-        className={`flex flex-col min-w-0 min-h-0 ${hasSidePanels ? '' : 'flex-1'}`}
+        className={`flex-col min-w-0 min-h-0 ${sourceCovers ? 'hidden' : 'flex'} ${
+          hasSidePanels ? '' : 'flex-1'
+        }`}
         style={hasSidePanels ? { width: `${programPanelPercent}%` } : undefined}
         role="region"
         aria-label="Program monitor"
@@ -689,7 +704,7 @@ export const PreviewArea = memo(function PreviewArea({
           ) : (
             <InteractionLockRegion locked={false} overlayClassName="rounded-none">
               <div className="flex flex-col flex-shrink-0">
-                {previewChrome === 'edit' && (
+                {previewChrome === 'edit' && !isPhone && (
                   <div className="border-t border-border panel-header flex h-7 items-center justify-center overflow-hidden px-3">
                     <div className="flex items-center gap-0">
                       <AlignmentToolbar projectSize={{ width, height }} />
@@ -699,7 +714,9 @@ export const PreviewArea = memo(function PreviewArea({
 
                 {/* Playback controls row */}
                 <div
-                  className="@container border-t border-border panel-header relative flex items-center px-3 overflow-hidden"
+                  className={`@container border-t border-border panel-header relative flex items-center overflow-hidden ${
+                    isPhone ? 'px-1.5' : 'px-3'
+                  }`}
                   style={{ height: EDITOR_LAYOUT_CSS_VALUES.previewControlsHeight }}
                 >
                   <div className="flex flex-shrink-0 items-center gap-2">
@@ -707,15 +724,23 @@ export const PreviewArea = memo(function PreviewArea({
                     <ProgramShuttleIndicator />
                   </div>
 
-                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                  <div
+                    className={
+                      isPhone
+                        ? 'ml-auto flex shrink-0 items-center'
+                        : 'absolute inset-0 flex items-center justify-center pointer-events-none'
+                    }
+                  >
                     <div className="flex items-center gap-2.5 pointer-events-auto">
-                      <PlaybackControls totalFrames={totalFrames} fps={fps} />
+                      <PlaybackControls totalFrames={totalFrames} fps={fps} compact={isPhone} />
                     </div>
                   </div>
 
-                  <div className="ml-auto flex-shrink-0">
-                    <PreviewZoomControls />
-                  </div>
+                  {!isPhone && (
+                    <div className="ml-auto flex-shrink-0">
+                      <PreviewZoomControls />
+                    </div>
+                  )}
                 </div>
               </div>
             </InteractionLockRegion>
@@ -723,7 +748,7 @@ export const PreviewArea = memo(function PreviewArea({
         </div>
       </div>
 
-      {scopesPanelOpen && (
+      {scopesPanelOpen && !isPhone && (
         <>
           <InteractionLockRegion locked={isMaskEditingActive} overlayClassName="rounded-none">
             <PreviewSplitHandle

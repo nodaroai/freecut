@@ -5,7 +5,6 @@
  * A video file is refused: `placeMedia` places those.
  */
 import type { EditOp } from '@/features/embedded/services/edit-ops-bridge'
-import { mediaLibraryService } from '@/features/media-library/services/media-library-service'
 import { resolveMediaUrl } from '@/features/media-library/utils/media-resolver'
 import { getMediaType } from '@/features/media-library/utils/validation'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
@@ -18,7 +17,7 @@ import {
 } from '@/features/timeline/utils/dropped-media'
 import type { MediaMetadata } from '@/types/storage'
 import type { TimelineItem } from '@/types/timeline'
-import { preparedData } from './media-prep'
+import { preparedData, readMediaMetadata } from './media-prep'
 import { optionalNumber, requireString } from './op-fields'
 import { projectCanvas, timelineFps } from './timeline-context'
 
@@ -26,8 +25,7 @@ const prepared = preparedData<{ media: MediaMetadata; blobUrl: string }>('placeA
 
 export async function preparePlaceAudio(op: EditOp): Promise<EditOp> {
   const mediaId = requireString(op, 'mediaId')
-  const media = await mediaLibraryService.getMedia(mediaId)
-  if (!media) throw new Error(`Media ${mediaId} is not in Media`)
+  const media = await readMediaMetadata(mediaId)
   if (getMediaType(media.mimeType) !== 'audio') {
     throw new Error(`placeAudio places an audio file; ${media.fileName} is not one`)
   }

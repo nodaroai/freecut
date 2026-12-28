@@ -2,6 +2,7 @@ import type { MouseEvent, PropsWithChildren } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TRACK_SECTION_DIVIDER_HEIGHT } from '@/features/timeline/constants'
 import { cn } from '@/shared/ui/cn'
+import { useTouchDragHandle } from '@/shared/ui/touch-mouse'
 
 interface TrackRowFrameProps extends PropsWithChildren {
   className?: string
@@ -18,6 +19,8 @@ interface TrackRowFrameBaseProps extends TrackRowFrameProps {
 interface TrackSectionDividerProps {
   className?: string
   onMouseDown?: (event: MouseEvent<HTMLButtonElement>) => void
+  /** Phone layout: a grip a finger can hold, larger than the line it moves. */
+  grip?: boolean
 }
 
 /**
@@ -76,8 +79,13 @@ export function FirstTrackRowFrame(props: TrackRowFrameProps) {
   return <TrackRowFrameBase {...props} dividers="top-and-bottom" />
 }
 
-export function TrackSectionDivider({ className, onMouseDown }: TrackSectionDividerProps) {
+export function TrackSectionDivider({
+  className,
+  onMouseDown,
+  grip = false,
+}: TrackSectionDividerProps) {
   const { t } = useTranslation()
+  const touchDrag = useTouchDragHandle()
   return (
     <div
       className={cn('relative', className)}
@@ -93,7 +101,8 @@ export function TrackSectionDivider({ className, onMouseDown }: TrackSectionDivi
       {onMouseDown && (
         <button
           type="button"
-          data-track-section-divider="true"
+          data-track-section-divider={grip ? 'grip' : 'true'}
+          {...(grip ? touchDrag : undefined)}
           className="absolute inset-0 z-40 cursor-row-resize bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
           aria-label={t('timeline.trackRow.resizeSections')}
           onMouseDown={onMouseDown}

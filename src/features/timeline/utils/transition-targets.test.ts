@@ -2,8 +2,9 @@
 
 import { describe, expect, it } from 'vite-plus/test'
 import type { Transition } from '@/types/transition'
-import type { CompositionItem, VideoItem } from '@/types/timeline'
+import type { AudioItem, CompositionItem, VideoItem } from '@/types/timeline'
 import {
+  getSelectedPictureId,
   resolveTransitionTargetForEdge,
   resolveTransitionTargetFromSelection,
 } from './transition-targets'
@@ -238,5 +239,34 @@ describe('transition-targets', () => {
       maxDurationInFrames: 17,
       suggestedDurationInFrames: 17,
     })
+  })
+})
+
+describe('getSelectedPictureId', () => {
+  const picture = { ...createVideoClip('picture', 0, 60), linkedGroupId: 'pair' }
+  const other = createVideoClip('other', 60, 60)
+  const sound: AudioItem = {
+    id: 'sound',
+    type: 'audio',
+    trackId: 'track-2',
+    from: 0,
+    durationInFrames: 60,
+    label: 'sound',
+    src: 'picture.mp4',
+    linkedGroupId: 'pair',
+  }
+  const items = [picture, sound, other]
+
+  it('is the picture of a clip selected with its linked sound', () => {
+    expect(getSelectedPictureId(items, ['picture', 'sound'])).toBe('picture')
+    expect(getSelectedPictureId(items, ['sound', 'picture'])).toBe('picture')
+    expect(getSelectedPictureId(items, ['other'])).toBe('other')
+  })
+
+  it('is nothing for more than one picture, a sound alone or a sound of another clip', () => {
+    expect(getSelectedPictureId(items, ['picture', 'other'])).toBeNull()
+    expect(getSelectedPictureId(items, ['sound'])).toBeNull()
+    expect(getSelectedPictureId(items, ['other', 'sound'])).toBeNull()
+    expect(getSelectedPictureId(items, [])).toBeNull()
   })
 })

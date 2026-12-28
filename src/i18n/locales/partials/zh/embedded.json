@@ -7,6 +7,9 @@
       "edited": "剪辑后",
       "viewOnly": "原片 · 仅供查看",
       "divider": "分屏位置"
+    },
+    "project": {
+      "partsLeftOut": "此项目的部分内容无法加载，已被略去。"
     }
   }
 }

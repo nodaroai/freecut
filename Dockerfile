@@ -16,5 +16,8 @@ RUN npm run build
 # Stage 2: Serve
 FROM caddy:2.9-alpine
 COPY Caddyfile /etc/caddy/Caddyfile
+COPY scripts/check-site-env.sh /usr/local/bin/check-site-env.sh
 COPY --from=builder /app/dist /srv
 EXPOSE 3000
+# The server starts only on settings of the right shape.
+CMD ["/bin/sh", "-c", "/usr/local/bin/check-site-env.sh && exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile"]

@@ -1,6 +1,8 @@
 import { createLogger } from '@/shared/logging/logger'
-import type { ProjectTimeline } from '@/types/project'
+import type { Project } from '@/types/project'
 import { mediaLibraryService } from '../deps/media-library-contract'
+import { isFetchableMedia } from './media-origins'
+import { readParentProject } from './project-values'
 
 const log = createLogger('embedded-cloud-project-media')
 
@@ -36,22 +38,6 @@ export function readMedia(media: unknown): { entries: OpenMedia[]; malformed: st
     else malformed.push(fields.mediaId)
   }
   return { entries, malformed }
-}
-
-/** An address the editor fetches: https, or, in a development build, plain http on this machine. */
-function fetchable(address: string): boolean {
-  let url: URL
-  try {
-    url = new URL(address)
-  } catch {
-    return false
-  }
-  if (url.protocol === 'https:') return true
-  return (
-    import.meta.env.DEV &&
-    url.protocol === 'http:' &&
-    ['localhost', '127.0.0.1'].includes(url.hostname)
-  )
 }
 
 /**
@@ -115,7 +101,7 @@ export function isStorageFull(error: unknown): boolean {
  * refused, or when `signal` aborts.
  */
 async function fetchFile(entry: OpenMedia, signal: AbortSignal): Promise<Blob> {
-  if (!fetchable(entry.url)) throw new Error('Not an address the editor fetches')
+  if (!isFetchableMedia(entry.url)) throw new Error('Not an address the editor fetches')
   signal.throwIfAborted()
   const controller = new AbortController()
   const aborted = new Promise<never>((_, reject) => {
@@ -128,7 +114,8 @@ async function fetchFile(entry: OpenMedia, signal: AbortSignal): Promise<Blob> {
   const whole = setTimeout(stop, FILE_MS)
   try {
     const response = await Promise.race([
-      fetch(entry.url, { credentials: 'omit', signal: controller.signal }),
+      // A redirect is never followed: the address checked is the address read.
+      fetch(entry.url, { credentials: 'omit', redirect: 'error', signal: controller.signal }),
       aborted,
     ])
     clearTimeout(firstByte)
@@ -215,54 +202,18 @@ export async function importMedia(
   return { imported, refs }
 }
 
-type TimelineItem = ProjectTimeline['items'][number]
-
-/** The item fields holding an object that names a media id. */
-const MEDIA_SOURCE_FIELDS = ['captionSource', 'transcriptCaptions', 'source'] as const
-
 /**
- * Points each item at its imported media. An item whose media did not arrive
- * keeps its saved id, and that id is added to `missing`.
+ * A saved project's timeline and settings as the open takes them
+ * (`project-values.ts`): each saved media id reads as the media it was
+ * imported as. One whose file did not arrive is added to `missing` and kept
+ * aside, so the project still names it when it is saved again.
  */
-function remapItems(
-  items: readonly TimelineItem[] | undefined,
+export function readOpenedProject(
+  saved: { timeline?: Project['timeline']; metadata?: Project['metadata'] },
   imported: ReadonlyMap<string, string>,
   missing: Set<string>,
-): TimelineItem[] {
-  return (items ?? []).map((item) => {
-    let next: Record<string, unknown> = item
-    if (item.mediaId) {
-      const mediaId = imported.get(item.mediaId)
-      if (mediaId) next = { ...next, mediaId, src: undefined, thumbnailUrl: undefined }
-      else missing.add(item.mediaId)
-    }
-    // What else on an item names its media: the clip captions came from, the
-    // transcript captions follow, the media a subtitle segment was read from.
-    for (const field of MEDIA_SOURCE_FIELDS) {
-      const source = next[field] as { mediaId?: unknown } | undefined
-      if (typeof source?.mediaId !== 'string' || !source.mediaId) continue
-      const mediaId = imported.get(source.mediaId)
-      if (mediaId) next = { ...next, [field]: { ...source, mediaId } }
-      else missing.add(source.mediaId)
-    }
-    return next as TimelineItem
-  })
-}
-
-/** The timeline with every item, in the main timeline and each sub-composition, remapped. */
-export function remapTimeline(
-  timeline: ProjectTimeline,
-  imported: ReadonlyMap<string, string>,
-  missing: Set<string>,
-): ProjectTimeline {
-  return {
-    ...timeline,
-    items: remapItems(timeline.items, imported, missing),
-    ...(timeline.compositions && {
-      compositions: timeline.compositions.map((composition) => ({
-        ...composition,
-        items: remapItems(composition.items, imported, missing),
-      })),
-    }),
-  }
+) {
+  const read = readParentProject(saved, (id) => imported.get(id) ?? null)
+  for (const id of read.unowned) missing.add(id)
+  return read
 }

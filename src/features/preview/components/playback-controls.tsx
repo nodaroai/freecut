@@ -28,6 +28,8 @@ import { MonitorVolumeControl } from './monitor-volume-control'
 interface PlaybackControlsProps {
   totalFrames: number
   fps: number
+  /** Leave out what a phone's width has no room for (the playhead itself jumps to the ends). */
+  compact?: boolean
 }
 
 async function canvasToBlob(
@@ -98,7 +100,7 @@ const btnSize = {
   height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
 } as const
 
-export function PlaybackControls({ totalFrames, fps }: PlaybackControlsProps) {
+export function PlaybackControls({ totalFrames, fps, compact = false }: PlaybackControlsProps) {
   const { t } = useTranslation()
   const [isSavingFrame, setIsSavingFrame] = useState(false)
 
@@ -223,7 +225,7 @@ export function PlaybackControls({ totalFrames, fps }: PlaybackControlsProps) {
         <Button
           variant="ghost"
           size="icon"
-          className="flex-shrink-0"
+          className={compact ? 'hidden flex-shrink-0 @min-[340px]:inline-flex' : 'flex-shrink-0'}
           style={btnSize}
           onClick={handleGoToStart}
           data-tooltip={t('preview.controls.goToStartTooltip')}
@@ -273,7 +275,7 @@ export function PlaybackControls({ totalFrames, fps }: PlaybackControlsProps) {
         <Button
           variant="ghost"
           size="icon"
-          className="flex-shrink-0"
+          className={compact ? 'hidden' : 'flex-shrink-0'}
           style={btnSize}
           onClick={handleGoToEnd}
           data-tooltip={t('preview.controls.goToEndTooltip')}

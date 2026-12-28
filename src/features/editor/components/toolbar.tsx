@@ -4,15 +4,12 @@ import { useTranslation } from 'react-i18next'
 import {
   ArrowLeft,
   Bug,
-  Check,
   ChevronDown,
   Download,
   FolderArchive,
   Github,
   Keyboard,
   ListVideo,
-  Loader2,
-  LogOut,
   Save,
   Settings,
   Sparkles,
@@ -35,6 +32,7 @@ import { SettingsDialog } from './settings-dialog'
 import { ShortcutsDialog } from './shortcuts-dialog'
 import { UnsavedChangesDialog } from './unsaved-changes-dialog'
 import { ProjectNameEditor } from './project-name-editor'
+import { SendBackButton } from './send-back-button'
 import { ToolbarDocsLink } from './toolbar-docs-link'
 import { ToolbarExportButton } from './toolbar-export-button'
 import { WorkspaceSwitcher } from './workspace-switcher'
@@ -46,7 +44,7 @@ import { LanguageSwitcher } from '@/shared/ui/language-switcher'
 import { useDebugStore } from '@/features/editor/stores/debug-store'
 import { useItemsStore, useTimelineSettingsStore } from '@/features/editor/deps/timeline-store'
 import { useMediaLibraryStore } from '@/features/editor/deps/media-library'
-import { useEmbeddedMode, useSendBack } from '@/features/editor/deps/embedded-contract'
+import { useEmbeddedMode } from '@/features/editor/deps/embedded-contract'
 
 const SAVE_ANIMATION_MIN_MS = 1800
 
@@ -79,45 +77,6 @@ interface ToolbarProps {
   onOpenRenderQueue?: () => void
   /** Number of queued + rendering jobs, shown as a badge on the queue button. */
   renderQueueCount?: number
-}
-
-function SendBackButton() {
-  const { saveExit, isSaving, sendBackStatus, progress, renderer } = useSendBack()
-
-  // A video Save & Exit reports its render's progress; the project JSON alone has none.
-  const savingLabel = progress === null ? 'Saving...' : `Saving... ${Math.round(progress)}%`
-  const label =
-    sendBackStatus === 'sent'
-      ? 'Saved!'
-      : sendBackStatus === 'saving'
-        ? savingLabel
-        : sendBackStatus === 'error'
-          ? 'Error'
-          : 'Save & Exit'
-
-  const icon =
-    sendBackStatus === 'sent' ? (
-      <Check className="h-4 w-4" />
-    ) : isSaving ? (
-      <Loader2 className="h-4 w-4 animate-spin" />
-    ) : (
-      <LogOut className="h-4 w-4" />
-    )
-
-  return (
-    <>
-      {renderer}
-      <Button
-        size="sm"
-        className="gap-1.5 glow-primary-sm"
-        onClick={saveExit}
-        disabled={isSaving || sendBackStatus === 'sent'}
-      >
-        {icon}
-        {label}
-      </Button>
-    </>
-  )
 }
 
 export const Toolbar = memo(function Toolbar({

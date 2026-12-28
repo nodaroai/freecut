@@ -20,6 +20,8 @@ const MEDIA = vi.hoisted(
 vi.mock('@/features/media-library/services/media-library-service', () => ({
   mediaLibraryService: {
     getMedia: vi.fn(async (id: string) => MEDIA[id] ?? null),
+    // The open project's Media: every file these tests name.
+    getMediaForProject: vi.fn(async () => Object.values(MEDIA)),
     getThumbnailBlobUrl: vi.fn(async () => null),
   },
 }))

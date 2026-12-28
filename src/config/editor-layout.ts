@@ -61,6 +61,28 @@ export function getEditorLayout(preset: unknown = DEFAULT_EDITOR_DENSITY_PRESET)
 
 export const EDITOR_LAYOUT = getEditorLayout()
 
+type EditorLayoutValues = Record<keyof EditorLayout, number>
+
+/**
+ * The same editor measured for fingers: 44 px controls, a narrow column of
+ * track names, and little padding around the preview.
+ */
+export function getPhoneEditorLayout(layout: EditorLayout = EDITOR_LAYOUT): EditorLayoutValues {
+  return {
+    ...layout,
+    toolbarHeight: 48,
+    sidebarHeaderHeight: 44,
+    sidebarHeaderButtonSize: 44,
+    toolbarButtonSize: 44,
+    previewPadding: 8,
+    previewSplitHeaderHeight: 44,
+    previewControlsHeight: 48,
+    previewControlButtonSize: 44,
+    timelineHeaderHeight: 48,
+    timelineSidebarWidth: 52,
+  }
+}
+
 const EDITOR_LAYOUT_CSS_VAR_NAMES = {
   toolbarHeight: '--editor-toolbar-height',
   sidebarRailWidth: '--editor-sidebar-rail-width',
@@ -103,7 +125,9 @@ export const EDITOR_LAYOUT_CSS_VALUES = {
   timelineWaveformRowHeight: `var(${EDITOR_LAYOUT_CSS_VAR_NAMES.timelineWaveformRowHeight})`,
 } as const
 
-export function getEditorLayoutCssVars(layout = EDITOR_LAYOUT): Record<string, string> {
+export function getEditorLayoutCssVars(
+  layout: EditorLayoutValues = EDITOR_LAYOUT,
+): Record<string, string> {
   return {
     [EDITOR_LAYOUT_CSS_VAR_NAMES.toolbarHeight]: `${layout.toolbarHeight}px`,
     [EDITOR_LAYOUT_CSS_VAR_NAMES.sidebarRailWidth]: `${layout.sidebarRailWidth}px`,

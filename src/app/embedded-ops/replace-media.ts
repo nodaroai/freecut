@@ -2,7 +2,9 @@
  * `replaceMedia { fromMediaId, toMediaId | toRef }`: put another media file
  * under every clip of one (its video and its audio), keeping each clip where
  * it is: the same start, length and source range. A file shorter than the
- * ranges the clips use is refused. Answers the ids of the clips it changed.
+ * ranges the clips use is refused. A reversed clip keeps playing reversed,
+ * without the reverse prepared from the old file. Answers the ids of the
+ * clips it changed.
  */
 import type { EditOp } from '@/features/embedded/services/edit-ops-bridge'
 import { updateItem } from '@/features/timeline/stores/timeline-actions'
@@ -18,6 +20,8 @@ import {
   readMediaMetadata,
   type PreparedMedia,
 } from './media-prep'
+import { withoutKeptMediaId } from '@/shared/projects/kept-media-id'
+import { withoutPreparedReverse } from './item-sources'
 import { fail, requireString } from './op-fields'
 import { clipsOf, projectCanvas, timelineFps, type MediaClip } from './timeline-context'
 
@@ -94,7 +98,9 @@ function swapUpdates(clip: MediaClip, swap: PreparedSwap, fps: number): Partial<
     sourceDuration,
     Math.max(sourceStart + 1, Math.round(span.end * sourceFps)),
   )
-  const common = {
+  const common = withoutKeptMediaId({
+    // A reverse prepared from the old file plays the old file: it goes, as on relink.
+    ...withoutPreparedReverse(clip),
     mediaId: to.media.id,
     src: to.blobUrl,
     sourceFps,
@@ -102,7 +108,7 @@ function swapUpdates(clip: MediaClip, swap: PreparedSwap, fps: number): Partial<
     sourceEnd,
     sourceDuration,
     ...(clip.label === from.fileName ? { label: to.media.fileName } : {}),
-  }
+  })
   if (clip.type === 'audio') return { ...common, waveformData: undefined }
   return {
     ...common,

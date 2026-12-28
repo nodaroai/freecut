@@ -1,4 +1,6 @@
 import { createLogger } from '@/shared/logging/logger'
+import { KEPT_MEDIA_ID_FIELD } from '@/shared/projects/kept-media-id'
+import type { ProjectTimeline } from '@/types/project'
 import { migrateProject } from '@/shared/projects/migrations'
 import { useEmbeddedStore, type SaveExitMode } from '../stores/embedded-store'
 import { roundToNearestAllowedFps } from '../utils/codec-mapping'
@@ -21,6 +23,8 @@ import {
   mediaIdForRef,
   type SettleImportedRef,
 } from './imported-refs'
+import { isFetchableMedia, takeMediaOrigins } from './media-origins'
+import { noticePartsLeftOut, readParentProject } from './project-values'
 import {
   handleGetProject,
   startProjectChangeAnnouncements,
@@ -175,8 +179,11 @@ async function fetchPrimaryBlob(
     log.info('Using pre-fetched video buffer', { size: videoBuffer.byteLength })
     return new Blob([videoBuffer], { type: 'video/mp4' })
   }
+  // Only from where the parent keeps its media (media-origins.ts).
+  if (!isFetchableMedia(videoUrl)) throw new Error('Not an address the editor fetches')
   log.info('Fetching video from:', videoUrl)
-  const response = await fetch(videoUrl)
+  // A redirect is never followed: the address checked is the address read.
+  const response = await fetch(videoUrl, { redirect: 'error' })
   if (!response.ok) throw new Error(`Fetch failed: ${response.status}`)
   return response.blob()
 }
@@ -203,24 +210,21 @@ async function probeInputMetadata(blob: Blob, fileName: string) {
   }
 }
 
-// Remap old media ids in saved timeline items onto the newly imported media id.
-function remapTimelineItems(
-  items: ReadonlyArray<Record<string, unknown>>,
-  mediaId: string,
-): { items: Array<Record<string, unknown>>; remappedCount: number } {
-  // Collect all old media IDs referenced in saved timeline
-  const oldMediaIds = new Set<string>()
-  for (const item of items) {
-    if (item.mediaId) oldMediaIds.add(item.mediaId as string)
-  }
-
-  const remapped = items.map((item) => {
-    if (item.mediaId && oldMediaIds.has(item.mediaId as string)) {
-      return { ...item, mediaId, src: undefined, thumbnailUrl: undefined }
+// A saved timeline as the load takes it (project-values.ts): every media id a
+// clip of the main timeline named reads as the newly imported media; any other
+// is kept aside, so the project still names it when it is saved again.
+function readLoadedTimeline(savedTimeline: ProjectTimeline, mediaId: string) {
+  const primaryIds = new Set<string>()
+  for (const item of savedTimeline.items ?? []) {
+    const fields = item as Record<string, unknown>
+    for (const id of [fields.mediaId, fields[KEPT_MEDIA_ID_FIELD]]) {
+      if (typeof id === 'string' && id) primaryIds.add(id)
     }
-    return item
-  })
-  return { items: remapped, remappedCount: oldMediaIds.size }
+  }
+  const read = readParentProject({ timeline: savedTimeline }, (id) =>
+    primaryIds.has(id) ? mediaId : null,
+  )
+  return { timeline: read.timeline, left: read.left, remappedCount: primaryIds.size }
 }
 
 type StoredProject = NonNullable<Awaited<ReturnType<typeof getProjectDB>>>
@@ -249,8 +253,12 @@ async function restoreTimelineSnapshot(
     const savedTimeline = snapshot.project?.timeline
     if (!savedTimeline?.items) return null
 
-    const { items, remappedCount } = remapTimelineItems(savedTimeline.items, mediaId)
-    const restoredTimeline = { ...savedTimeline, items }
+    const {
+      timeline: restoredTimeline,
+      left,
+      remappedCount,
+    } = readLoadedTimeline(savedTimeline, mediaId)
+    if (!restoredTimeline) return null
 
     // Update the fresh project with restored timeline in both DB and Zustand store
     await updateProjectDB(projectId, { timeline: restoredTimeline, updatedAt: Date.now() })
@@ -262,6 +270,7 @@ async function restoreTimelineSnapshot(
           .projects.map((p) => (p.id === projectId ? updatedProject : p)),
       })
     }
+    noticePartsLeftOut(left)
     log.info('Timeline restored from snapshot', {
       projectId,
       remappedMediaIds: remappedCount,
@@ -321,6 +330,8 @@ async function importAdditionalAssets(event: MessageEvent, projectId: string) {
 }
 
 function handleLoadVideo(event: MessageEvent): Promise<void> {
+  // Where the parent keeps its media, taken first: even a load ignored below names it.
+  takeMediaOrigins(event.data?.payload?.mediaOrigins)
   // Guard: already importing
   if (useEmbeddedStore.getState().isImporting) {
     log.warn('Import already in progress, ignoring duplicate NODARO_LOAD_VIDEO')
@@ -469,6 +480,13 @@ function handleResetProject() {
  *   of the edit or undo at or after it, and the answer carries `reason: 'too_late'` with
  *   nothing changed (edit-ops-bridge.ts, commit-deadline.ts). Without
  *   `commitBy` they answer as before.
+ * - `media-origins`: NODARO_LOAD_VIDEO { mediaOrigins: ['https://…'] } names
+ *   the exact origins the parent keeps its media on; from then on the editor
+ *   fetches a parent's media (NODARO_LOAD_VIDEO's `videoUrl`,
+ *   NODARO_OPEN_PROJECT's `media[].url`) only from those, over https. Without
+ *   it, the editor reads the parent's addresses by its own fetch rule alone
+ *   (media-origins.ts). A project a parent hands the editor is read by the
+ *   rule its operations are held to (project-values.ts).
  * - `cloud-project`: the parent saves the project to the person's account and
  *   reopens it on any device.
  *   - FREECUT_PROJECT_CHANGED { revision, projectId } says the project changed
@@ -547,6 +565,7 @@ const EMBEDDED_CAPABILITIES = [
   'studio-layout',
   'studio-host-buttons',
   'cloud-project',
+  'media-origins',
 ] as const
 
 const EDIT_OPS_CAPABILITIES = [

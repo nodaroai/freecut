@@ -175,7 +175,7 @@ export const useEditorStore = create<EditorState & EditorActions>((set) => ({
     set({ transcriptEditorShortcutScopeActive: active }),
   toggleLeftSidebar: () => set((state) => ({ leftSidebarOpen: !state.leftSidebarOpen })),
   toggleRightSidebar: () => set((state) => ({ rightSidebarOpen: !state.rightSidebarOpen })),
-  setWorkspace: (workspace) =>
+  setWorkspace: (workspace, { remember = true } = {}) =>
     set((state) => {
       if (state.workspace === workspace) return state
 
@@ -190,10 +190,12 @@ export const useEditorStore = create<EditorState & EditorActions>((set) => ({
       // survive a round trip; the incoming workspace restores its own
       // saved layout (or the preset on first visit).
       saveEditorWorkspaceLayout(state.workspace, getEditorWorkspaceLayoutSnapshot(state))
-      try {
-        localStorage.setItem(WORKSPACE_STORAGE_KEY, workspace)
-      } catch {
-        /* noop */
+      if (remember) {
+        try {
+          localStorage.setItem(WORKSPACE_STORAGE_KEY, workspace)
+        } catch {
+          /* noop */
+        }
       }
 
       return { workspace, ...loadEditorWorkspaceLayout(workspace) }

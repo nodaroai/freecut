@@ -7,6 +7,9 @@
       "edited": "編集後",
       "viewOnly": "元の映像 · 表示のみ",
       "divider": "分割位置"
+    },
+    "project": {
+      "partsLeftOut": "このプロジェクトの一部を読み込めなかったため、省略しました。"
     }
   }
 }

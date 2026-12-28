@@ -13,6 +13,7 @@ import { PreviewArea } from './preview-area'
 import { MotionPreviewArea, MotionTimelineDock } from './compose-workspace/compose-layout'
 import { InteractionLockRegion } from './interaction-lock-region'
 import { AudioMeterPanel } from './audio-meter-panel'
+import { PhoneEditorLayout } from './phone/phone-editor-layout'
 import {
   importTimeline,
   importBentoLayoutDialog,
@@ -56,7 +57,12 @@ import {
   RenderQueueRunner,
   useRenderQueueStore,
 } from '@/features/editor/deps/export-contract'
-import { getEditorLayout, getEditorLayoutCssVars } from '@/config/editor-layout'
+import {
+  getEditorLayout,
+  getEditorLayoutCssVars,
+  getPhoneEditorLayout,
+} from '@/config/editor-layout'
+import { usePhoneLayout } from '@/shared/ui/phone-layout'
 import { EDITOR_WORKSPACE_TIMELINE_SIZE, type EditorWorkspaceId } from '@/config/editor-workspaces'
 import {
   createProjectUpgradeBackup,
@@ -403,7 +409,10 @@ export const LoadedEditor = memo(function LoadedEditor({
   const editorDensity = useSettingsStore((s) => s.editorDensity)
   const snapEnabledPreference = useSettingsStore((s) => s.snapEnabled)
   const editorLayout = getEditorLayout(editorDensity)
-  const editorLayoutCssVars = getEditorLayoutCssVars(editorLayout)
+  const isPhone = usePhoneLayout()
+  const editorLayoutCssVars = getEditorLayoutCssVars(
+    isPhone ? getPhoneEditorLayout(editorLayout) : editorLayout,
+  )
   const syncSidebarLayout = useEditorStore((s) => s.syncSidebarLayout)
   const propertiesFullColumn = useEditorStore((s) => s.propertiesFullColumn)
   const mediaFullColumn = useEditorStore((s) => s.mediaFullColumn)
@@ -566,6 +575,9 @@ export const LoadedEditor = memo(function LoadedEditor({
   // snapshot the outgoing workspace's split, then restore the incoming
   // workspace's saved split (or its preset default on first visit).
   useEffect(() => {
+    // The phone layout only borrows the Edit workspace: there is no split to
+    // move there, and the workspace it gives back finds its own as it was.
+    if (isPhone || workspace !== useEditorStore.getState().workspace) return
     const previousWorkspace = previousWorkspaceRef.current
     if (previousWorkspace === workspace) return
     previousWorkspaceRef.current = workspace
@@ -587,7 +599,7 @@ export const LoadedEditor = memo(function LoadedEditor({
     timelinePanel.resize(
       Math.min(editorLayout.timelineMaxSize, Math.max(editorLayout.timelineMinSize, targetSize)),
     )
-  }, [workspace, editorLayout])
+  }, [workspace, editorLayout, isPhone])
 
   useEffect(() => {
     const { snapEnabled } = useTimelineSettingsStore.getState()
@@ -688,7 +700,7 @@ export const LoadedEditor = memo(function LoadedEditor({
 
   return (
     <div
-      className="h-screen bg-background flex flex-col overflow-hidden"
+      className={`${isPhone ? 'h-dvh' : 'h-screen'} bg-background flex flex-col overflow-hidden`}
       style={editorLayoutCssVars as import('react').CSSProperties}
       role="application"
       aria-label={t('editor.editor.appLabel')}
@@ -696,135 +708,151 @@ export const LoadedEditor = memo(function LoadedEditor({
       <AutoSaveController onSave={handleSave} />
       <TimelineShortcutsController />
 
-      {/* Top Toolbar */}
-      <InteractionLockRegion locked={isMaskEditingActive}>
-        <Toolbar
-          projectId={projectId}
+      {isPhone ? (
+        <PhoneEditorLayout
           project={project}
+          Timeline={LazyTimeline}
+          timelineDuration={timelineDuration}
+          locked={isMaskEditingActive}
           onSave={handleSave}
           onExport={handleExport}
           onExportBundle={handleExportBundle}
           onOpenRenderQueue={handleOpenRenderQueue}
           renderQueueCount={renderQueueActiveCount}
         />
-      </InteractionLockRegion>
-
-      {/* Main Layout: Full-height sidebar + vertical split */}
-      <div className="flex-1 flex overflow-hidden">
-        {/* Left Sidebar - Media Library (full column mode) */}
-        {mediaFullColumn && !hidesDefaultSidebars && (
+      ) : (
+        <>
+          {/* Top Toolbar */}
           <InteractionLockRegion locked={isMaskEditingActive}>
-            <ErrorBoundary level="feature">
-              <MediaSidebar />
-            </ErrorBoundary>
-          </InteractionLockRegion>
-        )}
-
-        {/* Right side: Preview/Properties + Timeline */}
-        {isColorWorkspace ? (
-          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-              <ErrorBoundary level="feature">
-                <PreviewArea project={project} />
-              </ErrorBoundary>
-            </div>
-            <Suspense fallback={null}>
-              <LazyColorTimelineNavigator />
-            </Suspense>
-            <InteractionLockRegion
-              locked={isMaskEditingActive}
-              className="h-[37%] min-h-[288px] max-h-[39vh] shrink-0"
-            >
-              <ErrorBoundary level="feature">
-                <Suspense fallback={null}>
-                  <LazyColorGradingDock />
-                </Suspense>
-              </ErrorBoundary>
-            </InteractionLockRegion>
-          </div>
-        ) : (
-          <ResizablePanelGroup
-            direction="vertical"
-            className="flex-1 min-w-0"
-            autoSaveId="editor:timeline-layout"
-          >
-            {/* Top - Preview + Properties (inline mode) */}
-            <ResizablePanel
-              defaultSize={100 - editorLayout.timelineDefaultSize}
-              minSize={100 - editorLayout.timelineMaxSize}
-              maxSize={100 - editorLayout.timelineMinSize}
-            >
-              <div className="h-full flex overflow-hidden relative">
-                {/* Left Sidebar - Media Library (inline with preview) */}
-                {!mediaFullColumn && (
-                  <InteractionLockRegion locked={isMaskEditingActive}>
-                    <ErrorBoundary level="feature">
-                      <MediaSidebar />
-                    </ErrorBoundary>
-                  </InteractionLockRegion>
-                )}
-
-                {/* Center - Preview */}
-                <ErrorBoundary level="feature">
-                  {isMotionWorkspace ? (
-                    <MotionPreviewArea project={project} />
-                  ) : (
-                    <PreviewArea project={project} />
-                  )}
-                </ErrorBoundary>
-
-                {/* Right Sidebar - Properties (inline with preview) */}
-                {!propertiesFullColumn && (
-                  <InteractionLockRegion locked={isMaskEditingActive}>
-                    <ErrorBoundary level="feature">
-                      <PropertiesSidebar />
-                    </ErrorBoundary>
-                  </InteractionLockRegion>
-                )}
-              </div>
-            </ResizablePanel>
-
-            <ResizableHandle
-              withHandle
-              className={isMaskEditingActive ? 'pointer-events-none opacity-60' : undefined}
+            <Toolbar
+              projectId={projectId}
+              project={project}
+              onSave={handleSave}
+              onExport={handleExport}
+              onExportBundle={handleExportBundle}
+              onOpenRenderQueue={handleOpenRenderQueue}
+              renderQueueCount={renderQueueActiveCount}
             />
+          </InteractionLockRegion>
 
-            {/* Bottom - Timeline */}
-            <ResizablePanel
-              ref={timelinePanelRef}
-              defaultSize={editorLayout.timelineDefaultSize}
-              minSize={editorLayout.timelineMinSize}
-              maxSize={editorLayout.timelineMaxSize}
-            >
-              <InteractionLockRegion locked={isMaskEditingActive} className="h-full">
+          {/* Main Layout: Full-height sidebar + vertical split */}
+          <div className="flex-1 flex overflow-hidden">
+            {/* Left Sidebar - Media Library (full column mode) */}
+            {mediaFullColumn && !hidesDefaultSidebars && (
+              <InteractionLockRegion locked={isMaskEditingActive}>
                 <ErrorBoundary level="feature">
-                  <div className="h-full flex overflow-hidden">
-                    <div className="min-w-0 flex-1">
-                      {isMotionWorkspace ? (
-                        <MotionTimelineDock project={project} />
-                      ) : (
-                        <Suspense fallback={null}>
-                          <LazyTimeline duration={timelineDuration} />
-                        </Suspense>
-                      )}
-                    </div>
-                    <AudioMeterPanel />
-                  </div>
+                  <MediaSidebar />
                 </ErrorBoundary>
               </InteractionLockRegion>
-            </ResizablePanel>
-          </ResizablePanelGroup>
-        )}
+            )}
 
-        {/* Right Sidebar - Properties (full column mode) */}
-        {propertiesFullColumn && !hidesDefaultSidebars && (
-          <InteractionLockRegion locked={isMaskEditingActive}>
-            <ErrorBoundary level="feature">
-              <PropertiesSidebar />
-            </ErrorBoundary>
-          </InteractionLockRegion>
-        )}
-      </div>
+            {/* Right side: Preview/Properties + Timeline */}
+            {isColorWorkspace ? (
+              <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                  <ErrorBoundary level="feature">
+                    <PreviewArea project={project} />
+                  </ErrorBoundary>
+                </div>
+                <Suspense fallback={null}>
+                  <LazyColorTimelineNavigator />
+                </Suspense>
+                <InteractionLockRegion
+                  locked={isMaskEditingActive}
+                  className="h-[37%] min-h-[288px] max-h-[39vh] shrink-0"
+                >
+                  <ErrorBoundary level="feature">
+                    <Suspense fallback={null}>
+                      <LazyColorGradingDock />
+                    </Suspense>
+                  </ErrorBoundary>
+                </InteractionLockRegion>
+              </div>
+            ) : (
+              <ResizablePanelGroup
+                direction="vertical"
+                className="flex-1 min-w-0"
+                autoSaveId="editor:timeline-layout"
+              >
+                {/* Top - Preview + Properties (inline mode) */}
+                <ResizablePanel
+                  defaultSize={100 - editorLayout.timelineDefaultSize}
+                  minSize={100 - editorLayout.timelineMaxSize}
+                  maxSize={100 - editorLayout.timelineMinSize}
+                >
+                  <div className="h-full flex overflow-hidden relative">
+                    {/* Left Sidebar - Media Library (inline with preview) */}
+                    {!mediaFullColumn && (
+                      <InteractionLockRegion locked={isMaskEditingActive}>
+                        <ErrorBoundary level="feature">
+                          <MediaSidebar />
+                        </ErrorBoundary>
+                      </InteractionLockRegion>
+                    )}
+
+                    {/* Center - Preview */}
+                    <ErrorBoundary level="feature">
+                      {isMotionWorkspace ? (
+                        <MotionPreviewArea project={project} />
+                      ) : (
+                        <PreviewArea project={project} />
+                      )}
+                    </ErrorBoundary>
+
+                    {/* Right Sidebar - Properties (inline with preview) */}
+                    {!propertiesFullColumn && (
+                      <InteractionLockRegion locked={isMaskEditingActive}>
+                        <ErrorBoundary level="feature">
+                          <PropertiesSidebar />
+                        </ErrorBoundary>
+                      </InteractionLockRegion>
+                    )}
+                  </div>
+                </ResizablePanel>
+
+                <ResizableHandle
+                  withHandle
+                  className={isMaskEditingActive ? 'pointer-events-none opacity-60' : undefined}
+                />
+
+                {/* Bottom - Timeline */}
+                <ResizablePanel
+                  ref={timelinePanelRef}
+                  defaultSize={editorLayout.timelineDefaultSize}
+                  minSize={editorLayout.timelineMinSize}
+                  maxSize={editorLayout.timelineMaxSize}
+                >
+                  <InteractionLockRegion locked={isMaskEditingActive} className="h-full">
+                    <ErrorBoundary level="feature">
+                      <div className="h-full flex overflow-hidden">
+                        <div className="min-w-0 flex-1">
+                          {isMotionWorkspace ? (
+                            <MotionTimelineDock project={project} />
+                          ) : (
+                            <Suspense fallback={null}>
+                              <LazyTimeline duration={timelineDuration} />
+                            </Suspense>
+                          )}
+                        </div>
+                        <AudioMeterPanel />
+                      </div>
+                    </ErrorBoundary>
+                  </InteractionLockRegion>
+                </ResizablePanel>
+              </ResizablePanelGroup>
+            )}
+
+            {/* Right Sidebar - Properties (full column mode) */}
+            {propertiesFullColumn && !hidesDefaultSidebars && (
+              <InteractionLockRegion locked={isMaskEditingActive}>
+                <ErrorBoundary level="feature">
+                  <PropertiesSidebar />
+                </ErrorBoundary>
+              </InteractionLockRegion>
+            )}
+          </div>
+        </>
+      )}
 
       <Suspense fallback={null}>
         {/* Export Dialog */}

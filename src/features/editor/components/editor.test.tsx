@@ -231,22 +231,20 @@ vi.mock('@/shared/state/playback', () => {
   return { usePlaybackStore }
 })
 
-vi.mock('@/shared/state/editor', () => ({
-  useEditorStore: (
-    selector: (state: {
-      syncSidebarLayout: typeof mocks.syncSidebarLayout
-      propertiesFullColumn: boolean
-      mediaFullColumn: boolean
-      workspace: string
-    }) => unknown,
-  ) =>
-    selector({
-      syncSidebarLayout: mocks.syncSidebarLayout,
-      propertiesFullColumn: mocks.editorState.propertiesFullColumn,
-      mediaFullColumn: mocks.editorState.mediaFullColumn,
-      workspace: mocks.editorState.workspace,
-    }),
-}))
+vi.mock('@/shared/state/editor', () => {
+  const getState = () => ({
+    syncSidebarLayout: mocks.syncSidebarLayout,
+    propertiesFullColumn: mocks.editorState.propertiesFullColumn,
+    mediaFullColumn: mocks.editorState.mediaFullColumn,
+    workspace: mocks.editorState.workspace,
+  })
+  return {
+    useEditorStore: Object.assign(
+      (selector: (state: ReturnType<typeof getState>) => unknown) => selector(getState()),
+      { getState },
+    ),
+  }
+})
 
 vi.mock('@/features/editor/deps/composition-runtime', () => ({
   clearPreviewAudioCache: mocks.clearPreviewAudioCache,
