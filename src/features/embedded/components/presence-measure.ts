@@ -23,8 +23,13 @@ let anchorItemId: string | null = null
 export function measure() {
   const timeline = document.querySelector('[data-timeline-scroll-container]')
   const timelineBox = boxOf(timeline)
-  const itemBox = (id: string) => boxOf(timeline?.querySelector(attr('data-item-id', id)))
-  const trackBox = (id: string) => boxOf(timeline?.querySelector(attr('data-track-id', id)))
+  const itemOf = (id: string) => timeline?.querySelector(attr('data-item-id', id))
+  const trackOf = (id: string) => timeline?.querySelector(attr('data-track-id', id))
+  const itemBox = (id: string) => boxOf(itemOf(id))
+  const trackBox = (id: string) => boxOf(trackOf(id))
+  // The tracks scroll up and down inside their own section, under the ruler.
+  const viewOf = (el: Element | null | undefined) =>
+    boxOf(el?.closest('[data-track-section-scroll]')) ?? timelineBox
 
   const { items, itemById } = useItemsStore.getState()
   const scaleFrom = (item: (typeof items)[number] | undefined) => {
@@ -51,12 +56,31 @@ export function measure() {
     timelineBox,
     itemBox,
     trackBox,
+    /** The part of the screen an item, or a track, can be seen in. */
+    itemView: (id: string) => viewOf(itemOf(id)),
+    trackView: (id: string) => viewOf(trackOf(id)),
     frameX,
     previewBox: boxOf(document.querySelector('[data-player-container]')),
   }
 }
 
 export type Measured = ReturnType<typeof measure>
+
+/** The part of a box inside a view, or null when none of it shows. */
+function within(box: Box, view: Box | null): Box | null {
+  if (!view) return null
+  const left = Math.max(box.left, view.left)
+  const top = Math.max(box.top, view.top)
+  const width = Math.min(box.left + box.width, view.left + view.width) - left
+  const height = Math.min(box.top + box.height, view.top + view.height) - top
+  return width > 0 && height > 0 ? { left, top, width, height } : null
+}
+
+/** The middle of a box's height, kept inside the view: at its edge while the box is scrolled away. */
+function middleIn(box: Box, view: Box | null): number {
+  const y = box.top + box.height / 2
+  return view ? clamp(y, view.top, view.top + view.height) : y
+}
 
 /** A frame of the timeline, on a track when given (else just under the ruler). */
 function framePoint(frame: number, trackId: string | undefined, m: Measured): Point | null {
@@ -66,7 +90,7 @@ function framePoint(frame: number, trackId: string | undefined, m: Measured): Po
   const track = trackId ? m.trackBox(trackId) : null
   return {
     x: clamp(x, lane.left, lane.left + lane.width),
-    y: track ? track.top + track.height / 2 : lane.top + 28,
+    y: track && trackId ? middleIn(track, m.trackView(trackId)) : lane.top + 28,
   }
 }
 
@@ -91,7 +115,7 @@ export function cursorPoint(cursor: PresenceCursor, m: Measured): Point | null {
     if (!box) return null
     return {
       x: clamp(box.left + Math.min(24, box.width / 2), lane.left, lane.left + lane.width),
-      y: box.top + box.height / 2,
+      y: middleIn(box, m.itemView(cursor.item)),
     }
   }
   return cursor.frame === undefined ? null : framePoint(cursor.frame, cursor.trackId, m)
@@ -110,25 +134,20 @@ export function cursorBox(cursor: PresenceCursor, m: Measured): Box | null {
 
 /** Frames `from`..`to` of a track, cut to the part of the timeline on screen. */
 export function spanBox(trackId: string, from: number, to: number, m: Measured): Box | null {
-  const lane = m.timelineBox
   const track = m.trackBox(trackId)
   const x1 = m.frameX(from)
   const x2 = m.frameX(to)
-  if (!lane || !track || x1 === null || x2 === null) return null
-  const left = Math.max(x1, lane.left)
-  const right = Math.min(Math.max(x2, x1 + 2), lane.left + lane.width)
-  return right > left ? { left, top: track.top, width: right - left, height: track.height } : null
+  if (!m.timelineBox || !track || x1 === null || x2 === null) return null
+  const span = { left: x1, top: track.top, width: Math.max(x2 - x1, 2), height: track.height }
+  const shown = within(span, m.timelineBox)
+  return shown && within(shown, m.trackView(trackId))
 }
 
 export function highlightBox(highlight: PresenceHighlight, m: Measured): Box | null {
-  const lane = m.timelineBox
-  if (!lane) return null
   if (highlight.trackId && highlight.from !== undefined && highlight.to !== undefined) {
     return spanBox(highlight.trackId, highlight.from, highlight.to, m)
   }
   const box = highlight.item ? m.itemBox(highlight.item) : null
-  if (!box) return null
-  const left = Math.max(box.left, lane.left)
-  const right = Math.min(box.left + box.width, lane.left + lane.width)
-  return right > left ? { ...box, left, width: right - left } : null
+  const shown = box && within(box, m.timelineBox)
+  return shown && highlight.item ? within(shown, m.itemView(highlight.item)) : null
 }

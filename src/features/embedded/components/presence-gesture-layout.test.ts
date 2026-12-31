@@ -11,6 +11,8 @@ const m: Measured = {
   timelineBox: LANE,
   itemBox: () => null,
   trackBox: (id) => (id === 'v1' ? { left: 0, top: 450, width: 5000, height: 40 } : null),
+  itemView: () => LANE,
+  trackView: () => LANE,
   frameX: (frame) => frame * 10,
   previewBox: PREVIEW,
 }
